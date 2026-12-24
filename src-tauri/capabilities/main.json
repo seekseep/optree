@@ -1,0 +1,51 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "optree自身の画面だけに渡す権限。原本のページ(original)は含めない",
+  "webviews": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-title",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "http://*"
+        }
+      ]
+    },
+    "allow-open-last",
+    "allow-open-folder",
+    "allow-create-folder",
+    "allow-restore-folder",
+    "allow-refresh",
+    "allow-search",
+    "allow-read-doc",
+    "allow-write-doc",
+    "allow-add-item",
+    "allow-update-item",
+    "allow-attach-image",
+    "allow-add-source",
+    "allow-add-topic",
+    "allow-add-position",
+    "allow-add-opinion",
+    "allow-browser-open",
+    "allow-browser-place",
+    "allow-browser-step",
+    "allow-browser-close",
+    "allow-backup-status",
+    "allow-backup-connect",
+    "allow-backup-save",
+    "allow-agent-requirements",
+    "allow-agent-start",
+    "allow-agent-send",
+    "allow-agent-stop"
+  ]
+}

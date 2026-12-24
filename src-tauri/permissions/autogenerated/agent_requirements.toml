@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-requirements"
+description = "Enables the agent_requirements command without any pre-configured scope."
+commands.allow = ["agent_requirements"]
+
+[[permission]]
+identifier = "deny-agent-requirements"
+description = "Denies the agent_requirements command without any pre-configured scope."
+commands.deny = ["agent_requirements"]
