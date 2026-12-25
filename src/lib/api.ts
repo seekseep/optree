@@ -71,11 +71,11 @@ export const api = {
   agentStop: () => invoke<void>('agent_stop'),
 }
 
-/** 木の育ち具合。確かめた原本、根拠を確かめた立場、振り返りの回数から数える。意見の強さや正しさではない */
+/** 木の幹に添える数。確かめた原本、根拠を確かめた立場、振り返りの回数から数える。意見の強さや正しさではない */
 export function growth(topic: Topic, snapshot: Snapshot) {
   const checked = new Set(snapshot.items.filter((i) => i.topic === topic.id && i.checked).map((i) => i.id))
   const stances = topic.branches.filter((b) => b.confirmed)
   const known = stances.filter((b) => b.refs.some((r) => checked.has(r))).length
   const reviews = snapshot.opinions.filter((o) => o.topic === topic.id).length
-  return { checked: checked.size, known, stances: stances.length, reviews, trunk: 2 + Math.min(22, checked.size + known * 2 + reviews * 2) }
+  return { checked: checked.size, known, stances: stances.length, reviews }
 }

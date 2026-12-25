@@ -1,5 +1,5 @@
 import { ChevronRightIcon } from 'lucide-react'
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { growth, type Branch, type Topic } from '@/lib/api'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
@@ -55,7 +55,7 @@ export function OpinionTree({ topic }: { topic: Topic }) {
     return <p className="text-muted-foreground p-6">立場はまだありません。「立場を加える」か、チャットで調べるところから始められます。</p>
   }
   return (
-    <div className="tree w-max p-6" style={{ '--trunk': `${grown.trunk}px` } as CSSProperties}>
+    <div className="tree w-max p-6">
       <div className="flex items-center">
         <button
           className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring/50 w-48 shrink-0 rounded-xl px-4 py-3 text-left outline-none focus-visible:ring-2"

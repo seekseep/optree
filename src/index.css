@@ -139,5 +139,5 @@
 .branches > li:first-child::after { top: 50%; }
 .branches > li:last-child::after { bottom: 50%; }
 .branches > li:only-child::after { display: none; }
-.branches::before { content: ''; @apply absolute left-0 top-1/2 w-5; height: var(--trunk, 1px); transform: translateY(-50%); background: var(--branch); }
+.branches::before { content: ''; @apply absolute left-0 top-1/2 h-px w-5; background: var(--branch); }
 .tree { --branch: color-mix(in oklch, var(--primary) 45%, var(--background)); }
