@@ -128,7 +128,8 @@ export function App() {
           <ResizableHandle />
           <ResizablePanel id="chat" defaultSize="23rem" minSize="17rem" maxSize="40rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} /></ResizablePanel>
         </ResizablePanelGroup>
-        <Toaster position="bottom-right" />
+        {/* チャットの入力欄に重ならない高さに出す */}
+        <Toaster position="bottom-right" offset={{ bottom: 116 }} />
       </TooltipProvider>
     </UiContext>
   )
