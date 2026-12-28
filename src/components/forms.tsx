@@ -91,7 +91,7 @@ export function AddTopic({ trigger }: { trigger: ReactNode }) {
     go({ name: 'topic', id })
   }
   return (
-    <FormDialog title="トピックを加える" lead="一つのことから、枝葉を広げていきます。" trigger={trigger} submit={submit}>
+    <FormDialog title="トピックを加える" lead="知りたいことを1つ決めます。" trigger={trigger} submit={submit}>
       <Field label="題名"><Input required value={form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-4">
         <Field label="フォルダ名" hint="英小文字、数字、ハイフン">
@@ -115,7 +115,7 @@ export function AddPosition({ topic, trigger }: { topic: string; trigger: ReactN
   return (
     <FormDialog title="立場を加える" lead="本人や団体の発表で確かめた立場だけを加えます。" trigger={trigger} submit={submit}>
       <Field label="だれの立場か"><Input required value={form.holder} onChange={(e) => set({ holder: e.target.value })} /></Field>
-      <Field label="考え方" hint="同じ言葉で書いた立場は、1つの枝にまとまります"><Input required value={form.stance} onChange={(e) => set({ stance: e.target.value })} /></Field>
+      <Field label="考え方" hint="同じ言葉で書いた立場は、1つにまとまります"><Input required value={form.stance} onChange={(e) => set({ stance: e.target.value })} /></Field>
       <Field label="主な理由"><Textarea value={form.reason} onChange={(e) => set({ reason: e.target.value })} /></Field>
       <Field label="根拠のデータ"><Input required value={form.refs} placeholder="D001 D002" onChange={(e) => set({ refs: e.target.value })} /></Field>
     </FormDialog>

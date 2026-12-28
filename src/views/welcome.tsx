@@ -15,12 +15,12 @@ export function Welcome({ error, onOpen }: { error: string | null; onOpen: (open
       <div className="w-full max-w-lg">
         <h1 className="text-3xl font-semibold tracking-tight">my opinion tree</h1>
         <p className="text-muted-foreground mt-3 leading-7">
-          自分の目で見て、続けて見て、他の立場を知る。時間をかけて、自分の意見の木を育てます。
+          自分の目で見て、続けて見て、他の立場を知る。時間をかけて、自分の意見をまとめます。
           データは、このPCの選んだフォルダに保存します。
         </p>
         {error && <p role="alert" className="text-destructive mt-4 whitespace-pre-wrap">{error}</p>}
         <div className="mt-8 flex gap-2">
-          <Button onClick={() => pick('空のフォルダを選ぶ', api.createFolder)}>新しい木を植える</Button>
+          <Button onClick={() => pick('空のフォルダを選ぶ', api.createFolder)}>新しく作る</Button>
           <Button variant="outline" onClick={() => pick('データフォルダを選ぶ', api.openFolder)}>フォルダを開く</Button>
         </div>
         <form
