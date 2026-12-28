@@ -3,9 +3,10 @@
 
 use crate::index::{Index, Query};
 use crate::marks::{MARKS, Point};
-use crate::store::{Result, Store};
+use crate::store::*;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
@@ -34,52 +35,71 @@ fn tool(name: &str, description: &str, read_only: bool, properties: Value, requi
 }
 
 fn tools() -> Vec<Value> {
-    let kinds = choice(&crate::store::KINDS);
-    let levels = choice(&crate::store::RELIABILITIES);
+    let kinds = choice(&KINDS);
+    let types = choice(&TYPES);
+    let levels = choice(&RELIABILITIES);
     let ids = |d: &str| json!({ "type": "array", "items": { "type": "string" }, "description": d });
     vec![
-        tool("search", "データ、情報源、トピックの文書、利用者の意見を検索する。textを空にすると絞り込みだけで一覧を返す", true,
-            json!({ "text": text("探す言葉。空白で区切るとすべてを含むもの"), "topic": text("T001 など"), "kind": kinds,
-                    "reliability": levels, "source": text("S01 など"), "limit": { "type": "integer" } }), &["text"]),
-        tool("get_topic", "トピックの立場、根拠の番号、利用者の意見の履歴、ファイルの一覧を返す", true,
-            json!({ "topic": text("T001 など") }), &["topic"]),
-        tool("list_topics", "トピックの一覧を返す", true, json!({}), &[]),
-        tool("get_data", "データ1件の全文と原本のURLを返す", true, json!({ "id": text("D001 など") }), &["id"]),
-        tool("list_sources", "情報源の一覧を返す", true, json!({}), &[]),
-        tool("show", "利用者の画面を切り替える。originalは、データの原本のページをアプリ内のブラウザで開く", true,
-            json!({ "view": choice(&["home", "topic", "data", "sources", "opinion", "original"]),
-                    "id": text("topicとopinionはT001など、dataとoriginalはD001など") }), &["view"]),
+        tool("search", "ノード(トピック、情報、情報源、立場、自分の意見)を検索する。textを空にすると絞り込みだけで一覧を返す", true,
+            json!({ "text": text("探す言葉。空白で区切るとすべてを含むもの"), "kind": kinds, "type": types, "reliability": levels,
+                    "near": text("このノードと直接つながるものだけにする。N001 など"), "limit": { "type": "integer" } }), &["text"]),
+        tool("get", "ノード1件の全文、参照しているノード、参照されているノード、ハイライトを返す", true,
+            json!({ "id": text("N001 など") }), &["id"]),
+        tool("show", "利用者のメインの画面に開く。homeは全体のツリー、treeはそのノードから先のツリー、nodeはノードの中身、originalは情報の原本のページ", true,
+            json!({ "view": choice(&["home", "tree", "node", "original"]),
+                    "id": text("treeとnodeは任意のノード、originalは情報の番号") }), &["view"]),
+        tool("offer", "直前の問いかけへの答えの候補を、押せるボタンで出す。利用者は文章でも答えられる。返事は次の発言で届くので、出したら話を終える", true,
+            json!({ "options": { "type": "array", "minItems": 2, "maxItems": 5, "items": { "type": "string" },
+                                 "description": "利用者がそのまま言える短い言葉。賛否を誘わない" } }), &["options"]),
         tool("read_original", "原本の本文を、最後に残した魚拓から読む。長いページは分けて返すので、next が無くなるまで offset を変えて読む", true,
-            json!({ "id": text("D001 など"), "offset": { "type": "integer", "minimum": 0 } }), &["id"]),
+            json!({ "id": text("情報の番号"), "offset": { "type": "integer", "minimum": 0 } }), &["id"]),
         tool("add_highlights", "原本の文に、ハイライトの候補を付ける。残すか消すかは利用者が画面で決める", false,
-            json!({ "id": text("D001 など"), "kind": choice(&MARKS),
+            json!({ "id": text("情報の番号"), "kind": choice(&MARKS),
                     "points": { "type": "array", "minItems": 1, "maxItems": 20, "items": {
                         "type": "object", "required": ["quote", "note"], "additionalProperties": false,
                         "properties": { "quote": text("read_original で読んだ文を、一字も変えずに写したもの。1文か2文"),
                                         "note": text("なぜ気をつけるのか、何を確かめるとよいか(短く)") } } } }),
             &["id", "kind", "points"]),
-        tool("add_data", "データを1件追加する。原本で確かめた内容だけを書く", false,
-            json!({ "topic": text("T001 など"), "kind": kinds, "reliability": levels, "source": text("S01 など"),
-                    "title": text("題名"), "body": text("内容(md)"), "date": text("発表や出来事の日"),
-                    "url": text("原本のURL"), "note": text("読むときの注意") }),
-            &["topic", "kind", "reliability", "source", "title", "body", "date", "url"]),
-        tool("update_data", "データの種類や信頼度を直す", false,
-            json!({ "id": text("D001 など"), "kind": kinds, "reliability": levels }), &["id"]),
-        tool("add_source", "情報源を一覧に追加する", false,
-            json!({ "name": text("名前"), "url": text("URL"), "provides": text("取れるデータ"),
+        tool("add_topic", "トピックを加える。parentを付けると、そのノードから出た枝になる", false,
+            json!({ "title": text("題名"), "body": text("わかっていることや疑問(md)"), "parent": text("枝を出す元の番号"),
+                    "next": text("次の動き"), "reason": text("利用者に関わる理由") }), &["title"]),
+        tool("add_info", "情報を1件加える。原本で確かめた内容だけを書く", false,
+            json!({ "topic": text("枝を出す元のトピックの番号"), "type": types, "reliability": levels, "source": text("情報源の番号"),
+                    "title": text("題名"), "body": text("内容と、読むときの注意(md)"), "date": text("発表や出来事の日"),
+                    "url": text("原本のURL") }),
+            &["topic", "type", "reliability", "source", "title", "body", "date", "url"]),
+        tool("add_source", "情報源を加える", false,
+            json!({ "title": text("名前"), "url": text("URL"), "provides": text("取れる情報"),
                     "reliability": levels, "category": text("分類。既にあるものを優先する") }),
-            &["name", "url", "provides", "reliability", "category"]),
-        tool("add_topic", "トピックを追加する", false,
-            json!({ "title": text("題名"), "slug": text("フォルダ名に添える英語。英小文字とハイフン。無くてもよい"), "priority": choice(&["高", "中", "低"]),
-                    "next": text("次の動き"), "reason": text("利用者に関わる理由") }), &["title", "priority"]),
-        tool("add_position", "トピックに、ある人や団体の立場を追加する。本人や団体の発表で確かめたものだけを書く", false,
-            json!({ "topic": text("T001 など"), "holder": text("立場を取る人や団体"), "stance": text("考え方(短く)"),
-                    "reason": text("主な理由"), "refs": ids("根拠のデータの番号") }), &["topic", "holder", "stance", "refs"]),
+            &["title", "url", "provides", "reliability", "category"]),
+        tool("add_position", "トピックに、ある人や団体の立場を加える。本人や団体の発表で確かめたものだけを書く", false,
+            json!({ "topic": text("トピックの番号"), "who": text("だれの立場か"), "title": text("考え方(短く)。同じ考え方の人や団体は同じ言葉にする"),
+                    "body": text("主な理由"), "refs": ids("根拠の情報の番号") }), &["topic", "who", "title", "refs"]),
+        tool("update", "ノードの題名、本文、項目を直す。自分の意見は直せない", false,
+            json!({ "id": text("N001 など"), "title": text("題名"), "body": text("本文の全体(md)。一部だけでも全体を書く"),
+                    "type": types, "reliability": levels, "next": text("次の動き"), "date": text("日付"), "url": text("URL") }), &["id"]),
+        tool("link", "あるノードから、もうあるノードを参照する。同じ情報を複数のトピックで使うときは、写しを作らずにこれを使う", false,
+            json!({ "from": text("指す側の番号"), "to": text("指される側の番号") }), &["from", "to"]),
+        tool("unlink", "参照を外す。ノードは残る", false,
+            json!({ "from": text("指す側の番号"), "to": text("指される側の番号") }), &["from", "to"]),
         tool("save_opinion", "利用者自身の意見を、新しい版として保存する。利用者が自分の言葉で述べ、文面を確かめたときだけ使う", false,
-            json!({ "topic": text("T001 など"), "view": text("考え"), "reason": text("理由"), "doubt": text("迷っていること"),
-                    "change": text("前回から変わったこと"), "refs": ids("根拠のデータの番号"), "next_review": text("次に見直す日(2026-01-31の形)") }),
+            json!({ "topic": text("トピックの番号"), "view": text("考え"), "reason": text("理由"), "doubt": text("迷っていること"),
+                    "change": text("前回から変わったこと"), "refs": ids("根拠の情報の番号"), "review": text("次に見直す日(2026-01-31の形)") }),
             &["topic", "view"]),
     ]
+}
+
+/// 道具の引数から、名前を挙げた項目だけを取り出す
+fn fields(arguments: &Value, keys: &[&str]) -> BTreeMap<String, String> {
+    keys.iter().filter_map(|k| Some((k.to_string(), arguments[k].as_str()?.to_string()))).collect()
+}
+
+fn list(arguments: &Value, key: &str) -> Vec<String> {
+    arguments[key].as_array().into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_string())).collect()
+}
+
+fn brief(node: &Node) -> Value {
+    json!({ "id": node.id, "kind": node.kind, "title": node.title, "fixed": node.fixed, "fields": node.fields })
 }
 
 fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T> {
@@ -96,39 +116,21 @@ impl Server {
         Ok(match name {
             "search" => {
                 let mut query: Query = parse(arguments)?;
-                query.limit = Some(query.limit.unwrap_or(30));
+                query.limit = Some(query.limit.unwrap_or(40));
                 let snapshot = store.snapshot()?;
                 let mut index = Index::open(None)?;
-                index.rebuild(store, &snapshot)?;
+                index.rebuild(&snapshot)?;
                 let hits = index.search(&query)?;
-                let rows: Vec<Value> = hits
-                    .iter()
-                    .map(|hit| match snapshot.items.iter().find(|i| hit.target == "data" && i.id == hit.id) {
-                        Some(i) => json!({ "target": "data", "id": i.id, "title": i.title, "topic": i.topic, "kind": i.kind,
-                                           "reliability": i.reliability, "date": i.date, "source": i.source }),
-                        None => json!(hit),
-                    })
-                    .collect();
-                json!(rows)
+                json!(hits.iter().filter_map(|id| snapshot.nodes.iter().find(|n| n.id == *id)).map(brief).collect::<Vec<_>>())
             }
-            "list_topics" => {
-                let topics = store.snapshot()?.topics;
-                json!(topics.iter().map(|t| json!({ "id": t.id, "title": t.title, "priority": t.priority,
-                    "next": t.next, "status": t.status })).collect::<Vec<_>>())
-            }
-            "get_topic" => {
-                let id = field(&arguments, "topic")?;
-                let snapshot = store.snapshot()?;
-                let topic = snapshot.topics.iter().find(|t| t.id == id).ok_or(format!("トピック {id} がありません"))?;
-                let opinions: Vec<_> = snapshot.opinions.iter().filter(|o| o.topic == id).collect();
-                json!({ "topic": topic, "opinions": opinions })
-            }
-            "get_data" => {
+            "get" => {
                 let id = field(&arguments, "id")?;
                 let snapshot = store.snapshot()?;
-                let item = snapshot.items.iter().find(|i| i.id == id).ok_or(format!("データ {id} がありません"))?;
+                let node = snapshot.nodes.iter().find(|n| n.id == id).ok_or(format!("ノード {id} がありません"))?;
+                let to: Vec<Value> = snapshot.nodes.iter().filter(|n| node.refs.iter().any(|r| r.to == n.id)).map(brief).collect();
+                let from = snapshot.nodes.iter().filter(|n| n.fixed.as_ref() == Some(&id) || n.refs.iter().any(|r| r.to == id));
                 let highlights: Vec<_> = snapshot.highlights.iter().filter(|h| h.item == id).collect();
-                json!({ "data": item, "highlights": highlights })
+                json!({ "node": node, "refers_to": to, "referred_by": from.map(brief).collect::<Vec<_>>(), "highlights": highlights })
             }
             "read_original" => {
                 let offset = arguments["offset"].as_u64().unwrap_or(0) as usize;
@@ -140,16 +142,13 @@ impl Server {
                 let ids = store.propose_highlights(&field(&arguments, "id")?, &field(&arguments, "kind")?, &points)?;
                 json!({ "added": ids })
             }
-            "list_sources" => json!(store.snapshot()?.sources),
             "show" => {
                 let view = field(&arguments, "view")?;
                 let id = arguments["id"].as_str().unwrap_or_default();
-                let snapshot = store.snapshot()?;
+                let node = || store.node(id);
                 let known = match view.as_str() {
-                    "topic" | "opinion" => snapshot.topics.iter().any(|t| t.id == id),
-                    "data" if id.is_empty() => true,
-                    "data" => snapshot.items.iter().any(|i| i.id == id),
-                    "original" => snapshot.items.iter().any(|i| i.id == id && !i.url.is_empty()),
+                    "tree" | "node" => node().is_ok(),
+                    "original" => node().is_ok_and(|n| n.kind == INFO && n.fields.contains_key("url")),
                     _ => true,
                 };
                 if !known {
@@ -161,20 +160,49 @@ impl Server {
                     .map_err(|e| format!("画面へ伝えられません: {e}"))?;
                 json!("画面を切り替えました")
             }
-            "add_data" => json!({ "id": store.add_item(&parse(arguments)?)? }),
-            "update_data" => {
-                store.update_item(&field(&arguments, "id")?, &parse(arguments)?)?;
+            "offer" => {
+                if list(&arguments, "options").len() < 2 {
+                    return Err("候補を2つ以上書いてください".into());
+                }
+                json!("ボタンを出しました。利用者の返事を待ってください")
+            }
+            "add_topic" => self.add(TOPIC, &arguments, &["next", "reason"], vec![], "parent")?,
+            "add_info" => {
+                let mut info = fields(&arguments, &["type", "reliability", "date", "url"]);
+                info.insert("retrieved".into(), today());
+                self.insert(INFO, &arguments, info, vec![field(&arguments, "source")?], "topic")?
+            }
+            "add_source" => self.add(SOURCE, &arguments, &["url", "provides", "reliability", "category"], vec![], "parent")?,
+            "add_position" => self.add(POSITION, &arguments, &["who"], list(&arguments, "refs"), "topic")?,
+            "update" => {
+                let part = |key: &str| arguments[key].as_str().map(String::from);
+                let fields = fields(&arguments, &["type", "reliability", "next", "date", "url"]);
+                let patch = NodePatch { title: part("title"), body: part("body"), fields, ..Default::default() };
+                store.update_node(&field(&arguments, "id")?, &patch)?;
                 json!("直しました")
             }
-            "add_source" => json!({ "id": store.add_source(&parse(arguments)?)? }),
-            "add_topic" => json!({ "id": store.add_topic(&parse(arguments)?)? }),
-            "add_position" => {
-                store.add_position(&parse(arguments)?)?;
-                json!("追加しました")
+            "link" => {
+                store.link(&field(&arguments, "from")?, &field(&arguments, "to")?)?;
+                json!("つなぎました")
             }
-            "save_opinion" => json!({ "file": store.add_opinion(&parse(arguments)?)? }),
+            "unlink" => {
+                store.unlink(&field(&arguments, "from")?, &field(&arguments, "to")?)?;
+                json!("外しました")
+            }
+            "save_opinion" => json!({ "id": store.add_opinion(&parse(arguments)?)? }),
             _ => return Err(format!("知らない道具です: {name}")),
         })
+    }
+
+    fn add(&self, kind: &str, arguments: &Value, keys: &[&str], refs: Vec<String>, parent: &str) -> Result<Value> {
+        self.insert(kind, arguments, fields(arguments, keys), refs, parent)
+    }
+
+    fn insert(&self, kind: &str, arguments: &Value, fields: BTreeMap<String, String>, refs: Vec<String>, parent: &str) -> Result<Value> {
+        let part = |key: &str| arguments[key].as_str().unwrap_or_default().to_string();
+        let parent = Some(part(parent)).filter(|p| !p.is_empty());
+        let id = self.store.add_node(&NewNode { kind: kind.into(), title: part("title"), body: part("body"), fields, refs, parent })?;
+        Ok(json!({ "id": id }))
     }
 
     fn handle(&self, message: &Value) -> Option<Value> {

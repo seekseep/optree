@@ -51,7 +51,7 @@ const handlers = {
     return { sessionId: 's1' }
   },
   'session/prompt': async ({ sessionId, prompt }) => {
-    const [name, input] = JSON.parse(prompt[0].text)
+    const [name, input] = JSON.parse(prompt[0].text.replace(/^<画面>[\s\S]*?<\/画面>\s*/, ''))
     const result = await useTool(sessionId, name, input)
     say(sessionId, `**結果** ${result.slice(0, 200)}`)
     return { stopReason: 'end_turn' }

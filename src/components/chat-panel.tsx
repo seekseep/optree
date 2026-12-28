@@ -1,26 +1,31 @@
 import { ArrowUpIcon, SquareIcon, SquarePenIcon } from 'lucide-react'
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { Fragment, useContext, useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import type { Chat, Entry, Permission } from '@/lib/chat'
-import { useUi } from '@/lib/ui'
+import type { Chat, Choice, Entry, Permission } from '@/lib/chat'
+import { UiContext } from '@/lib/ui'
 import { cn } from '@/lib/utils'
+import { Logo } from './logo'
 import { Markdown } from './markdown'
+import { nameOf } from './parts'
 
 const TOOL_NAMES: Record<string, string> = {
-  search: 'データを検索', get_topic: 'トピックを読む', list_topics: 'トピックの一覧を読む', get_data: 'データを読む',
-  list_sources: '情報源の一覧を読む', show: '画面を切り替え', read_original: '原本を読む', add_highlights: '注意点の候補を付ける', add_data: 'データを加える', update_data: 'データを直す',
-  add_source: '情報源を加える', add_topic: 'トピックを加える', add_position: '立場を加える', save_opinion: '自分の意見を保存する',
+  search: 'ノードをさがす', get: 'ノードを読む', show: '画面を開く', read_original: '原本を読む', add_highlights: '注意点の候補を付ける',
+  add_topic: 'トピックを加える', add_info: '情報を加える', add_source: '情報源を加える', add_position: '立場を加える', update: 'ノードを直す',
+  link: 'ノードをつなぐ', unlink: 'つながりを外す', save_opinion: '自分の意見を保存する',
 }
 const FIELD_NAMES: Record<string, string> = {
-  text: '言葉', topic: 'トピック', kind: '種類', reliability: '信頼度', source: '情報源', title: '題名', body: '内容', date: '日付',
-  url: 'URL', note: '注意', id: '番号', view: '考え', reason: '理由', doubt: '迷っていること', change: '前回から変わったこと',
-  refs: '根拠', next_review: '次に見直す日', holder: 'だれの立場か', stance: '考え方', name: '名前', provides: '取れるデータ',
-  category: '分類', slug: 'フォルダ名', priority: '優先度', next: '次の動き', command: 'コマンド', file_path: 'ファイル',
+  text: '言葉', topic: 'トピック', kind: '種類', type: '区別', reliability: '信頼度', source: '情報源', title: '題名', body: '内容', date: '日付',
+  url: 'URL', id: '番号', view: '考え', reason: '理由', doubt: '迷っていること', change: '前回から変わったこと', parent: '枝を出す元',
+  refs: '根拠', review: '次に見直す日', who: 'だれの立場か', provides: '取れる情報', from: 'つなぐ元', to: 'つなぐ先',
+  category: '分類', next: '次の動き', command: 'コマンド', file_path: 'ファイル',
 }
+const NOTHING: Entry = { type: 'notice', id: '', text: '' }
 const OPTION_NAMES: Record<string, string> = {
   allow_once: '許可する', allow_always: '今後も許可する', reject_once: '断る', reject_always: '今後も断る',
 }
+
+const ORDER = Object.keys(OPTION_NAMES)
 
 const label = (tool: string, title: string) => TOOL_NAMES[tool.replace(/^mcp__optree__/, '')] ?? title
 
@@ -31,10 +36,10 @@ const show = (value: unknown) => {
 }
 
 function Inputs({ input }: { input: unknown }) {
-  const { snapshot } = useUi()
+  const ui = useContext(UiContext)
   // 番号だけでは確かめられないので、名前を添える
   const name = (value: unknown) =>
-    snapshot.topics.find((t) => t.id === value)?.title ?? snapshot.sources.find((s) => s.id === value)?.name ?? snapshot.items.find((i) => i.id === value)?.title
+    [value].flat().flatMap((id) => (typeof id === 'string' && ui?.graph.byId.get(id)) || []).map(nameOf).join('、')
   if (!input || typeof input !== 'object') return null
   const rows = Object.entries(input).filter(([, v]) => v !== '' && v != null)
   return (
@@ -42,7 +47,7 @@ function Inputs({ input }: { input: unknown }) {
       {rows.map(([key, value]) => (
         <div key={key}>
           <dt className="text-muted-foreground text-xs">{FIELD_NAMES[key] ?? key}</dt>
-          <dd className="wrap-anywhere whitespace-pre-wrap">{show(value)}{name(value) && ` ${name(value)}`}</dd>
+          <dd className="wrap-anywhere whitespace-pre-wrap">{show(value)}{name(value) && <span className="text-muted-foreground block">{name(value)}</span>}</dd>
         </div>
       ))}
     </dl>
@@ -55,7 +60,7 @@ function Ask({ permission }: { permission: Permission }) {
       <p className="font-medium">{label(permission.tool, permission.title)}?</p>
       <Inputs input={permission.input} />
       <div className="mt-3 flex flex-wrap gap-2">
-        {permission.options.map((o) => (
+        {ORDER.flatMap((kind) => permission.options.filter((o) => o.kind === kind)).map((o) => (
           <Button key={o.optionId} size="sm" variant={o.kind === 'allow_once' ? 'default' : 'outline'} onClick={() => permission.answer(o.optionId)}>
             {OPTION_NAMES[o.kind] ?? o.name}
           </Button>
@@ -65,9 +70,28 @@ function Ask({ permission }: { permission: Permission }) {
   )
 }
 
+function Choices({ choices, onChoose }: { choices: Choice[]; onChoose: (choice: Choice) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {choices.map((c) => <Button key={c.label} size="sm" variant="outline" className="h-auto min-h-8 py-1.5 text-left whitespace-normal" onClick={() => onChoose(c)}>{c.label}</Button>)}
+    </div>
+  )
+}
+
+/** 候補を出す道具は、記録ではなくボタンとして見せる */
+const isOffer = (entry: Entry) => entry.type === 'tool' && entry.tool === 'mcp__optree__offer'
+
+function choicesOf(entry: Entry): Choice[] {
+  if (entry.type === 'optree') return entry.choices
+  if (!isOffer(entry) || entry.type !== 'tool') return []
+  const options = (entry.input as { options?: unknown } | null)?.options
+  return Array.isArray(options) ? options.filter((o) => typeof o === 'string').map((label) => ({ label })) : []
+}
+
 function Line({ entry }: { entry: Entry }) {
   switch (entry.type) {
     case 'user': return <div className="bg-muted ml-8 rounded-lg px-3 py-2 whitespace-pre-wrap wrap-anywhere">{entry.text}</div>
+    case 'optree': return <div><p className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs"><Logo className="text-primary size-4" />optree</p><Markdown text={entry.text} /></div>
     case 'agent': return <Markdown text={entry.text} />
     case 'notice': return <p className="text-muted-foreground">{entry.text}</p>
     case 'thought': return (
@@ -84,11 +108,20 @@ function Line({ entry }: { entry: Entry }) {
   }
 }
 
-export function ChatPanel({ chat, draft, setDraft }: { chat: Chat; draft: string; setDraft: (text: string) => void }) {
+export function ChatPanel({ chat, draft, setDraft, onRestart }: {
+  chat: Chat
+  draft: string
+  setDraft: (text: string) => void
+  onRestart: () => void
+}) {
   const state = useSyncExternalStore(chat.subscribe, chat.getState)
   const end = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const ui = useContext(UiContext)
+  // 答えのボタンは、利用者が次の言葉を送るまで出しておく
+  const since = state.entries.slice(state.entries.findLastIndex((e) => e.type === 'user') + 1)
+  const choices = choicesOf(since.findLast((e) => choicesOf(e).length > 0) ?? since[0] ?? NOTHING)
   const busy = state.phase === 'working' || state.phase === 'starting'
   // 上を読み返している間は、勝手に下へ動かさない
   useEffect(() => { if (follow.current) end.current?.scrollIntoView() }, [state])
@@ -98,7 +131,7 @@ export function ChatPanel({ chat, draft, setDraft }: { chat: Chat; draft: string
     if (!text || busy) return
     follow.current = true
     setDraft('')
-    void chat.send(text)
+    chat.enter(text)
   }
   const onKeyDown = (event: KeyboardEvent) => {
     // 日本語の変換を確定するEnterでは送らない(SafariはkeyCode 229で分かる)
@@ -108,28 +141,31 @@ export function ChatPanel({ chat, draft, setDraft }: { chat: Chat; draft: string
   }
 
   return (
-    <section aria-label="Claudeとの対話" className="flex h-full flex-col">
+    <section aria-label="チャット" className="flex h-full flex-col">
       <header className="flex h-12 items-center justify-between border-b pr-2 pl-4">
-        <h2 className="font-semibold">Claudeとの対話</h2>
-        <Button size="icon-sm" variant="ghost" aria-label="新しい対話" onClick={() => void chat.reset()}><SquarePenIcon /></Button>
+        <h2 className="font-semibold">チャット</h2>
+        <Button size="icon-sm" variant="ghost" aria-label="新しいチャット" title="新しいチャット" onClick={onRestart}><SquarePenIcon /></Button>
       </header>
       <div ref={list} className="min-h-0 flex-1 overflow-auto px-4 py-4"
         onScroll={() => { const l = list.current!; follow.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60 }}>
         <div className="grid gap-4 [&>*]:min-w-0" aria-live="polite">
-          {state.entries.length === 0 && (
-            <p className="text-muted-foreground leading-6">調べる、違う立場を知る、記録する、画面を開く、を頼めます。意見を決めるのは自分です。</p>
-          )}
-          {state.entries.map((e) => <Line key={e.id} entry={e} />)}
+          {state.entries.filter((e) => !isOffer(e)).map((e, i, all) => (
+            <Fragment key={e.id}>
+              {all[i - 1]?.type === 'user' && e.type !== 'optree' && e.type !== 'user' && <p className="text-muted-foreground -mb-3 text-xs">Claude</p>}
+              <Line entry={e} />
+            </Fragment>
+          ))}
+          {!busy && !state.permission && choices.length > 0 && <Choices choices={choices} onChoose={(c) => { follow.current = true; chat.choose(c) }} />}
           {state.permission && <Ask permission={state.permission} />}
           {state.phase === 'starting' && <p className="text-muted-foreground">Claudeにつないでいます</p>}
-          {state.loggedOut && <p role="alert">Claudeにログインしていません。ターミナルで <code className="bg-muted rounded px-1">claude</code> を起動してログインし、新しい対話を始めてください。</p>}
+          {state.loggedOut && <p role="alert">Claudeにログインしていません。ターミナルで <code className="bg-muted rounded px-1">claude</code> を起動してログインし、右上のボタンで新しいチャットを始めてください。</p>}
           {state.error && <p role="alert" className="text-destructive break-words whitespace-pre-wrap">{state.error}</p>}
           <div ref={end} />
         </div>
       </div>
       <div className="border-t p-3">
         <div className="relative">
-          <Textarea aria-label="Claudeへの言葉" placeholder="Claudeに聞く、頼む" rows={3} className="max-h-60 resize-none pr-12"
+          <Textarea aria-label="チャットに書く" placeholder={ui ? '聞きたいこと、したいことを書く' : '答えを書く'} rows={3} className="max-h-60 resize-none pr-12"
             value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} />
           {state.phase === 'working'
             ? <Button size="icon-sm" className="absolute right-2 bottom-2" aria-label="止める" onClick={() => chat.cancel()}><SquareIcon /></Button>

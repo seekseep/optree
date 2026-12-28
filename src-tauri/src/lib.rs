@@ -2,13 +2,14 @@ pub mod agent;
 pub mod backup;
 pub mod browser;
 pub mod index;
+pub mod legacy;
 pub mod marks;
 pub mod mcp;
 pub mod store;
 pub mod tools;
 
 use agent::{Agent, Event};
-use index::{Hit, Index, Query};
+use index::{Index, Query};
 use marks::{Capture, HighlightPatch};
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -53,7 +54,7 @@ impl App {
         let mut guard = self.workspace.lock().unwrap();
         let workspace = guard.as_mut().ok_or("データフォルダを開いていません")?;
         let snapshot = workspace.store.snapshot()?;
-        workspace.index.rebuild(&workspace.store, &snapshot)?;
+        workspace.index.rebuild(&snapshot)?;
         Ok(snapshot)
     }
 }
@@ -155,54 +156,44 @@ fn refresh(state: State<App>) -> Result<Snapshot> {
 }
 
 #[tauri::command(async)]
-fn search(state: State<App>, query: Query) -> Result<Vec<Hit>> {
+fn search(state: State<App>, query: Query) -> Result<Vec<String>> {
     let guard = state.workspace.lock().unwrap();
     guard.as_ref().ok_or("データフォルダを開いていません")?.index.search(&query)
 }
 
 #[tauri::command(async)]
-fn read_doc(state: State<App>, path: String) -> Result<String> {
-    state.store()?.read_doc(&path)
+fn add_node(state: State<App>, node: NewNode) -> Result<String> {
+    state.store()?.add_node(&node)
 }
 
 #[tauri::command(async)]
-fn write_doc(state: State<App>, path: String, base: String, text: String) -> Result<()> {
-    state.store()?.write_doc(&path, &base, &text)
+fn update_node(state: State<App>, id: String, patch: NodePatch) -> Result<()> {
+    state.store()?.update_node(&id, &patch)
 }
 
 #[tauri::command(async)]
-fn add_item(state: State<App>, item: NewItem) -> Result<String> {
-    state.store()?.add_item(&item)
+fn remove_node(state: State<App>, id: String) -> Result<Vec<String>> {
+    state.store()?.remove_node(&id)
 }
 
 #[tauri::command(async)]
-fn update_item(state: State<App>, id: String, patch: ItemPatch) -> Result<()> {
-    state.store()?.update_item(&id, &patch)
+fn link_nodes(state: State<App>, from: String, to: String) -> Result<()> {
+    state.store()?.link(&from, &to)
 }
 
 #[tauri::command(async)]
-fn attach_image(state: State<App>, id: String, extension: String, bytes: Vec<u8>) -> Result<String> {
-    state.store()?.attach_image(&id, &extension, &bytes)
-}
-
-#[tauri::command(async)]
-fn add_source(state: State<App>, source: NewSource) -> Result<String> {
-    state.store()?.add_source(&source)
-}
-
-#[tauri::command(async)]
-fn add_topic(state: State<App>, topic: NewTopic) -> Result<String> {
-    state.store()?.add_topic(&topic)
-}
-
-#[tauri::command(async)]
-fn add_position(state: State<App>, position: NewPosition) -> Result<()> {
-    state.store()?.add_position(&position)
+fn unlink_nodes(state: State<App>, from: String, to: String) -> Result<()> {
+    state.store()?.unlink(&from, &to)
 }
 
 #[tauri::command(async)]
 fn add_opinion(state: State<App>, opinion: NewOpinion) -> Result<String> {
     state.store()?.add_opinion(&opinion)
+}
+
+#[tauri::command(async)]
+fn attach_image(state: State<App>, id: String, extension: String, bytes: Vec<u8>) -> Result<String> {
+    state.store()?.attach_image(&id, &extension, &bytes)
 }
 
 #[tauri::command(async)]
@@ -357,8 +348,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            open_last, open_folder, create_folder, restore_folder, refresh, search, read_doc, write_doc, add_item,
-            update_item, attach_image, add_source, add_topic, add_position, add_opinion, browser_open, browser_place,
+            open_last, open_folder, create_folder, restore_folder, refresh, search, add_node, update_node,
+            remove_node, link_nodes, unlink_nodes, add_opinion, attach_image, browser_open, browser_place,
             browser_step, browser_close, browser_fit, browser_paint, browser_reveal, capture_save, capture_open,
             add_highlight, update_highlight, remove_highlight, backup_status, backup_connect, backup_save, agent_requirements, agent_start,
             agent_send, agent_stop

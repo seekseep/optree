@@ -1,91 +1,132 @@
-import { ChevronRightIcon, PlusIcon } from 'lucide-react'
+import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
-import { growth, type Branch, type Topic } from '@/lib/api'
+import type { Node, Snapshot } from '@/lib/api'
+import type { Graph } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
-import { AddItem, AddPosition } from './forms'
-import { DataRef, NextStep } from './parts'
-import { Button } from './ui/button'
+import { Logo } from './logo'
+import { hint, KindIcon, nameOf } from './parts'
 
-function Stance({ branch, mine }: { branch: Branch; mine: boolean }) {
-  const [open, setOpen] = useState(true)
-  const foldable = branch.holders.length > 0
+/** 木の枝1本。ノードか、同じ仲間をまとめた束 */
+type Branch = {
+  key: string
+  title: string
+  note: string
+  node?: Node
+  /** 発表で確かめていない立場 */
+  unsure?: boolean
+  open: boolean
+  children: Branch[]
+}
+
+/** 少なければそのまま並べ、多ければ1つの束にたたむ */
+const bundle = (title: string, branches: Branch[], limit = 5): Branch[] =>
+  branches.length <= limit ? branches : [{ key: title, title, note: `${branches.length}件`, open: false, children: branches }]
+
+/** above は幹からここまでに通ったノード。つながりが輪になっていても止まる */
+function branch(graph: Graph, node: Node, above: Set<string>, open = false): Branch {
+  return { key: node.id, title: nameOf(node), note: hint(node), node, open, children: children(graph, node, new Set(above).add(node.id)) }
+}
+
+function children(graph: Graph, node: Node, above: Set<string>): Branch[] {
+  const next = graph.to(node).filter((n) => !above.has(n.id))
+  const grow = (nodes: Node[]) => nodes.map((n) => branch(graph, n, above))
+  if (node.kind !== 'トピック') return grow(next)
+  const infos = next.filter((n) => n.kind === '情報')
+  const stances = graph.stances(node.id).map(({ title, nodes }): Branch => {
+    const known = nodes.filter((n) => n.fields.who)
+    if (!known.length) return { ...branch(graph, nodes[0], above), unsure: true }
+    return { key: `s${title}`, title, note: `${known.length}の人や団体`, open: true, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
+  })
+  return [
+    ...stances,
+    ...grow(next.filter((n) => n.kind === 'トピック')),
+    ...bundle('まとめ', grow(infos.filter((n) => n.fields.type === 'まとめ')), 1),
+    ...bundle('情報', grow(infos.filter((n) => n.fields.type !== 'まとめ'))),
+    ...bundle('情報源', grow(next.filter((n) => n.kind === '情報源'))),
+  ]
+}
+
+function whole(graph: Graph): Branch[] {
+  const none = new Set<string>()
+  const sources = graph.nodes.filter((n) => n.kind === '情報源')
+  const categoryOf = (n: Node) => n.fields.category || 'その他'
+  const loose = graph.nodes.filter((n) => n.kind === '情報' && !graph.from(n.id).length)
+  return [
+    ...graph.roots().map((n) => branch(graph, n, none)),
+    ...bundle('どこにもつながっていない情報', loose.map((n) => branch(graph, n, none)), 0).filter((b) => b.children.length),
+    ...bundle('情報源', [...new Set(sources.map(categoryOf))].flatMap((category) => bundle(category, sources.filter((n) => categoryOf(n) === category).map((n) => branch(graph, n, none)), 0)), 0).filter((b) => b.children.length),
+  ]
+}
+
+function Limb({ limb }: { limb: Branch }) {
+  const { go } = useUi()
+  const [open, setOpen] = useState(limb.open)
+  const { node } = limb
+  const more = limb.children.length > 0
   return (
     <li>
-      <button
-        className={cn(
-          'bg-card w-52 shrink-0 rounded-lg border px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-          foldable && 'hover:bg-accent', !branch.confirmed && 'border-dashed',
+      <div className={cn('bg-card flex w-60 shrink-0 items-stretch rounded-lg border', limb.unsure && 'border-dashed')}>
+        <button className={cn('hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left outline-none focus-visible:ring-2', more ? 'rounded-l-lg' : 'rounded-lg')}
+          onClick={() => (node ? go({ name: 'node', id: node.id }) : setOpen(!open))}>
+          {node && <KindIcon node={node} className="mt-0.5 size-4" />}
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-3 font-medium" title={limb.title}>{limb.title}</span>
+            {limb.note && <span className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">{limb.note}</span>}
+          </span>
+        </button>
+        {more && (
+          <button className="hover:bg-accent focus-visible:ring-ring/50 text-muted-foreground flex w-8 shrink-0 items-center justify-center rounded-r-lg outline-none focus-visible:ring-2"
+            aria-expanded={open} aria-label={`${limb.title}の先を${open ? 'たたむ' : '開く'}`} onClick={() => setOpen(!open)}>
+            <ChevronRightIcon className={cn('size-4 transition-transform', open && 'rotate-90')} />
+          </button>
         )}
-        onClick={() => setOpen(!open)}
-        disabled={!foldable}
-        aria-expanded={foldable ? open : undefined}
-      >
-        <span className="flex items-start gap-1.5">
-          <span className="flex-1 font-medium">{branch.stance}</span>
-          {foldable && <ChevronRightIcon className={cn('mt-0.5 size-4 shrink-0 transition-transform', open && 'rotate-90')} />}
-        </span>
-        <span className="text-muted-foreground mt-1 block text-xs">
-          {branch.confirmed ? `${branch.holders.length}の立場` : `発表で未確認${branch.refs.length ? `(${branch.refs.join('、')}で確かめる)` : ''}`}
-          {mine && '・自分の意見の根拠あり'}
-        </span>
-      </button>
-      {foldable && open && (
-        <ul className="branches">
-          {branch.holders.map((holder) => (
-            <li key={holder.name}>
-              <div className="w-72 rounded-lg border px-3 py-2">
-                <div className="font-medium">{holder.name}</div>
-                {holder.stance !== branch.stance && <p className="text-muted-foreground text-xs">{holder.stance}</p>}
-                {holder.reason && <p className="text-muted-foreground mt-0.5 leading-relaxed">{holder.reason}</p>}
-                <div className="mt-1.5 flex flex-wrap gap-1">{holder.refs.map((r) => <DataRef key={r} id={r} />)}</div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      </div>
+      {more && open && <Limbs limbs={limb.children} />}
     </li>
   )
 }
 
-/** 意見の木。左の幹から、立場、人や団体、根拠へと枝が広がる。並び順と色に優劣の意味は持たせない */
-export function OpinionTree({ topic }: { topic: Topic }) {
-  const { snapshot, go } = useUi()
-  const grown = growth(topic, snapshot)
-  const latest = snapshot.opinions.filter((o) => o.topic === topic.id).at(-1)
-  if (!topic.branches.length) {
-    if (!snapshot.items.some((i) => i.topic === topic.id)) {
-      return (
-        <NextStep title="次に、情報を1つ集めましょう" action={<AddItem topic={topic.id} trigger={<Button><PlusIcon />データを加える</Button>} />}>
-          気になるページのURLを貼ると、Claudeが読んで下書きを作ります。どこから読むか迷うときは、右の対話で「公式の資料を探して」と頼めます。
-        </NextStep>
-      )
-    }
-    return (
-      <NextStep title="次に、だれがどう考えているかを加えましょう" action={<AddPosition topic={topic.id} trigger={<Button><PlusIcon />立場を加える</Button>} />}>
-        集めたデータを根拠にして、人や団体の立場を並べます。右の対話で「違う立場も調べて」と頼めます。
-      </NextStep>
-    )
-  }
+const Limbs = ({ limbs }: { limbs: Branch[] }) => <ul className="branches">{limbs.map((l) => <Limb key={l.key} limb={l} />)}</ul>
+
+const TRUNK = 'bg-primary text-primary-foreground w-52 shrink-0 rounded-xl px-4 py-3 text-left'
+
+/** 左の幹から枝が広がる木。並び順と色に優劣の意味は持たせない */
+export function Tree({ node }: { node?: Node }) {
+  const { snapshot, graph, go } = useUi()
+  const limbs = node ? children(graph, node, new Set([node.id])) : whole(graph)
+  const opinion = node?.kind === 'トピック' ? graph.opinions(node.id).at(-1) : undefined
   return (
-    <div className="tree w-max p-6">
-      <div className="flex items-center">
-        <button
-          className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring/50 w-48 shrink-0 rounded-xl px-4 py-3 text-left outline-none focus-visible:ring-2"
-          onClick={() => go({ name: 'topic', id: topic.id, tab: 'opinion' })}
-        >
-          <span className="block text-xs opacity-80">自分の意見</span>
-          <span className="mt-0.5 line-clamp-4 block font-medium">{latest?.view ?? 'まだ書いていません'}</span>
-          <span className="mt-2 block text-xs opacity-80">
-            原本{grown.checked}件、立場{grown.known}/{grown.stances}、振り返り{grown.reviews}回
-          </span>
-        </button>
-        <ul className="branches">
-          {topic.branches.map((b, i) => (
-            <Stance key={i} branch={b} mine={!!latest && b.refs.some((r) => latest.refs.includes(r))} />
-          ))}
-        </ul>
+    <div className="h-full overflow-auto">
+      {!node && <Problems snapshot={snapshot} />}
+      <div className="tree flex w-max items-start p-6">
+        {node ? (
+          <button className={cn(TRUNK, 'hover:bg-primary/90 focus-visible:ring-ring/50 outline-none focus-visible:ring-2')} onClick={() => go({ name: 'node', id: node.id })}>
+            <span className="block font-medium">{nameOf(node)}</span>
+            {node.kind === 'トピック' && (
+              <span className="border-primary-foreground/30 mt-2 block border-t pt-2 text-xs leading-5">
+                <span className="block opacity-80">いまの考え</span>
+                <span className="line-clamp-4">{opinion?.title ?? 'まだ書いていません'}</span>
+              </span>
+            )}
+          </button>
+        ) : (
+          <div className={cn(TRUNK, 'flex items-center gap-2 font-medium')}><Logo className="size-6 shrink-0" />自分の意見の木</div>
+        )}
+        {limbs.length > 0
+          ? <Limbs limbs={limbs} />
+          : <p className="text-muted-foreground max-w-xs pt-1.5 pl-6 leading-7">{node ? 'ここから先の枝はまだありません。チャットで調べると、ここに広がっていきます。' : 'トピックはまだありません。チャットで話すと、ここに枝が増えていきます。'}</p>}
       </div>
+    </div>
+  )
+}
+
+function Problems({ snapshot }: { snapshot: Snapshot }) {
+  if (!snapshot.problems.length) return null
+  return (
+    <div role="alert" className="border-b px-6 py-3">
+      <p className="font-medium">直したほうがよいファイルがあります</p>
+      <ul className="text-muted-foreground mt-1 max-h-40 overflow-auto">{snapshot.problems.map((p) => <li key={p}>{p}</li>)}</ul>
     </div>
   )
 }

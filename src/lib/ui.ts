@@ -1,25 +1,25 @@
 import { createContext, useContext } from 'react'
 import type { Snapshot } from './api'
+import type { Graph } from './graph'
 
+/** メインに出すもの。ツリー(idが無ければ全体)か、ノードの中身か、情報の原本 */
 export type View =
-  | { name: 'home' }
-  | { name: 'topic'; id: string; tab?: string }
-  | { name: 'data'; id?: string; topic?: string }
-  | { name: 'sources' }
+  | { name: 'tree'; id?: string }
+  | { name: 'node'; id: string }
   | { name: 'original'; id: string }
   | { name: 'settings' }
 
 export type Ui = {
   snapshot: Snapshot
+  graph: Graph
   view: View
   go: (view: View) => void
   reload: () => Promise<void>
-  /** チャットの入力欄に文を入れる。送るかどうかは利用者が決める */
-  ask: (text: string) => void
   /** 押したボタンが依頼そのものなので、すぐに送る。Claudeが答えている間は入力欄に入れる */
   send: (text: string) => void
 }
 
+/** データフォルダを開くまでは null */
 export const UiContext = createContext<Ui | null>(null)
 
 export function useUi() {

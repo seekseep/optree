@@ -1,197 +1,126 @@
-//! データフォルダ(mdと画像)を読み書きする中核。
+//! ノード(mdと画像)を読み書きする中核。
 //! 画面の操作もチャットからの操作(MCP)も、必ずここを通る。
+//!
+//! 1ノードは1ファイル(nodes/N001.md)。ほかのノードは番号で参照し、参照は指す側に書く。
+//! 立場と自分の意見だけは1つのトピックに固定し、ほかの場所からは参照できない。
 
+use crate::legacy;
 use crate::marks::{Capture, Highlight};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 pub type Result<T> = std::result::Result<T, String>;
 
-pub const KINDS: [&str; 6] = ["事実", "数値", "主張", "感情", "歴史", "文化・宗教"];
+pub const TOPIC: &str = "トピック";
+pub const INFO: &str = "情報";
+pub const SOURCE: &str = "情報源";
+pub const POSITION: &str = "立場";
+pub const OPINION: &str = "自分の意見";
+pub const KINDS: [&str; 5] = [TOPIC, INFO, SOURCE, POSITION, OPINION];
+
+/// 情報を整理して書いた文書。原本を持たないので、情報源と信頼度は無くてよい
+pub const DIGEST: &str = "まとめ";
+pub const TYPES: [&str; 7] = ["事実", "数値", "主張", "感情", "歴史", "文化・宗教", DIGEST];
 pub const RELIABILITIES: [&str; 3] = ["A", "B", "C"];
 const PRIORITIES: [&str; 3] = ["高", "中", "低"];
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
-const NOT_CAPTURED: &str = "未取得";
 
-static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[DS]\d{2,}\b").unwrap());
+pub const BRANCH: &str = "枝";
+pub const FROM: &str = "出どころ";
+pub const BASIS: &str = "根拠";
+
+static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"N\d{3,}").unwrap());
 pub(crate) static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\(([^)]*)\)").unwrap());
-static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\*\*[^*]*\*\*|[((].*?[))]").unwrap());
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Item {
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Ref {
+    pub label: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Node {
     pub id: String,
-    pub topic: String,
     pub kind: String,
-    pub reliability: String,
-    pub source: String,
-    pub date: String,
-    pub url: String,
-    pub retrieved: String,
-    /// データフォルダからの相対パス。まだ無ければ None
-    pub screenshot: Option<String>,
-    /// 利用者が自分の目で原本を確かめた日
-    pub checked: Option<String>,
     pub title: String,
     pub body: String,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Source {
-    pub id: String,
-    pub name: String,
-    pub url: String,
-    pub provides: String,
-    pub reliability: String,
-    pub status: String,
-    pub category: String,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Holder {
-    pub name: String,
-    pub stance: String,
-    pub reason: String,
-    pub refs: Vec<String>,
-}
-
-/// 意見の木の枝。同じ立場の人や団体をまとめる。
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Branch {
-    pub stance: String,
-    /// false は、発表でまだ確かめていない仮の枠組み
-    pub confirmed: bool,
-    pub holders: Vec<Holder>,
-    pub refs: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Topic {
-    pub id: String,
-    pub dir: String,
-    pub title: String,
-    pub priority: String,
-    pub next: String,
-    pub reason: String,
-    pub status: String,
-    pub files: Vec<String>,
-    pub branches: Vec<Branch>,
-}
-
-/// 利用者自身の意見。直すときも前の版は消さず、日付ごとに積み重ねる
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Opinion {
-    pub topic: String,
-    pub file: String,
-    pub date: String,
-    pub next_review: String,
-    pub refs: Vec<String>,
-    pub view: String,
-    pub reason: String,
-    pub doubt: String,
-    pub change: String,
+    /// 立場と自分の意見が属するトピック。普通のノードには無い
+    pub fixed: Option<String>,
+    pub refs: Vec<Ref>,
+    /// 種類ごとの項目(url、reliability など)。知らない項目も消さずに持つ
+    pub fields: BTreeMap<String, String>,
+    /// 原本の画像。データフォルダからの相対パス
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub root: String,
-    pub topics: Vec<Topic>,
-    pub items: Vec<Item>,
-    pub sources: Vec<Source>,
-    pub opinions: Vec<Opinion>,
+    /// 開いたときに、前の形のデータを写したか
+    pub migrated: bool,
+    pub nodes: Vec<Node>,
     pub highlights: Vec<Highlight>,
     pub captures: Vec<Capture>,
-    /// 読めなかったファイル。黙って隠さず画面に出す
+    /// 読めなかったファイルや、行き先の無い参照。黙って隠さず画面に出す
     pub problems: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct NewItem {
-    pub topic: String,
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NewNode {
     pub kind: String,
-    pub reliability: String,
-    pub source: String,
     pub title: String,
     pub body: String,
-    #[serde(default)]
-    pub date: String,
-    #[serde(default)]
-    pub url: String,
-    #[serde(default)]
-    pub note: String,
+    pub fields: BTreeMap<String, String>,
+    /// 参照するノードの番号。関係の名前は種類から決まる
+    pub refs: Vec<String>,
+    /// 枝を出す元。立場と自分の意見では、固定するトピック
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct ItemPatch {
-    pub kind: Option<String>,
-    pub reliability: Option<String>,
+#[serde(default)]
+pub struct NodePatch {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    /// 編集を始めたときの本文。その後に変わっていたら上書きしない
+    pub base: Option<String>,
+    /// 空の文字にすると項目を消す
+    pub fields: BTreeMap<String, String>,
     /// true で今日の日付を記録し、false で取り消す
     pub checked: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct NewSource {
-    pub name: String,
-    pub url: String,
-    pub provides: String,
-    pub reliability: String,
-    pub category: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct NewTopic {
-    pub title: String,
-    /// フォルダ名に添える英字。空なら番号だけのフォルダにする
-    #[serde(default)]
-    pub slug: String,
-    pub priority: String,
-    #[serde(default)]
-    pub next: String,
-    #[serde(default)]
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct NewPosition {
-    pub topic: String,
-    pub holder: String,
-    pub stance: String,
-    #[serde(default)]
-    pub reason: String,
-    pub refs: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
 pub struct NewOpinion {
     pub topic: String,
     pub view: String,
-    #[serde(default)]
     pub reason: String,
-    #[serde(default)]
     pub doubt: String,
-    #[serde(default)]
     pub change: String,
-    #[serde(default)]
     pub refs: Vec<String>,
-    #[serde(default)]
-    pub next_review: String,
+    pub review: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
+    migrated: bool,
 }
 
 pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
-fn io<T>(result: std::io::Result<T>, path: &Path) -> Result<T> {
+pub(crate) fn io<T>(result: std::io::Result<T>, path: &Path) -> Result<T> {
     result.map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -237,13 +166,9 @@ fn is_rule(cells: &[String]) -> bool {
     !cells.is_empty() && cells.iter().all(|c| !c.is_empty() && c.chars().all(|c| "-: ".contains(c)))
 }
 
-fn cell(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "\\|")
-}
-
 pub(crate) struct Table {
-    heading: String,
-    header: Vec<String>,
+    pub(crate) heading: String,
+    pub(crate) header: Vec<String>,
     pub(crate) rows: Vec<Vec<String>>,
     /// 最後の行の次の行番号。ここに行を足す
     end: usize,
@@ -284,59 +209,102 @@ fn insert_line(text: &str, at: usize, line: &str) -> String {
     lines.join("\n") + "\n"
 }
 
-fn refs(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for m in REF.find_iter(text) {
-        if !out.iter().any(|r| r == m.as_str()) {
-            out.push(m.as_str().to_string());
+pub(crate) fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// 前書きの値。YAMLとして意味が変わりうる文字があるときだけ引用符で囲む
+fn quote(text: &str) -> String {
+    let text = one_line(text);
+    let plain = !text.is_empty()
+        && text.chars().next().is_some_and(char::is_alphanumeric)
+        && !text.contains([':', '#', '"', '\'', '\\']);
+    if plain { text } else { format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")) }
+}
+
+pub(crate) fn unquote(text: &str) -> String {
+    let text = text.trim();
+    let Some(inner) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else { return text.to_string() };
+    let (mut out, mut escaped) = (String::new(), false);
+    for c in inner.chars() {
+        if c == '\\' && !escaped {
+            escaped = true;
+        } else {
+            out.push(c);
+            escaped = false;
         }
     }
     out
 }
 
-fn plain(text: &str) -> String {
-    LINK.replace_all(text, "$1").trim().to_string()
-}
-
-fn quote(text: &str) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn unquote(text: &str) -> String {
-    let text = text.trim();
-    match text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
-        Some(inner) => inner.replace("\\\"", "\"").replace("\\\\", "\\"),
-        None => text.to_string(),
-    }
-}
-
-fn front_matter(text: &str) -> Option<(Vec<(String, String)>, &str)> {
-    let rest = text.strip_prefix("---\n")?;
-    let end = rest.find("\n---\n")?;
-    let fields = rest[..end]
-        .lines()
-        .filter_map(|l| l.split_once(':'))
-        .map(|(k, v)| (k.trim().to_string(), unquote(v)))
-        .collect();
-    Some((fields, &rest[end + 5..]))
-}
-
-/// 前書きの1項目だけを書き換え、ほかの行は一切変えない
-fn set_field(text: &str, key: &str, value: Option<&str>) -> Result<String> {
+fn parse(id: &str, text: &str) -> Result<Node> {
     let rest = text.strip_prefix("---\n").ok_or("前書きがありません")?;
-    let end = rest.find("\n---\n").ok_or("前書きが閉じていません")?;
-    let mut lines: Vec<String> = rest[..end].lines().map(String::from).collect();
-    let at = lines.iter().position(|l| l.split_once(':').is_some_and(|(k, _)| k.trim() == key));
-    match (at, value) {
-        (Some(i), Some(v)) => lines[i] = format!("{key}: {v}"),
-        (Some(i), None) => {
-            lines.remove(i);
+    let (head, body) = rest.split_once("\n---\n").or_else(|| Some((rest.strip_suffix("\n---")?, ""))).ok_or("前書きが閉じていません")?;
+    let mut node = Node { body: body.trim().into(), ..Default::default() };
+    let mut label: Option<String> = None;
+    for line in head.lines().filter(|l| !l.trim().is_empty()) {
+        // refs の下は「  名前: [N001, N002]」か、続く「  - N001」の形
+        if label.is_some() && line.starts_with([' ', '-']) {
+            let ids = match line.split_once(':') {
+                Some((name, ids)) => {
+                    label = Some(name.trim().trim_start_matches("- ").trim().into());
+                    ids
+                }
+                None => line,
+            };
+            let label = label.clone().unwrap_or_default();
+            node.refs.extend(ID.find_iter(ids).map(|m| Ref { label: label.clone(), to: m.as_str().into() }));
+            continue;
         }
-        (None, Some(v)) => lines.push(format!("{key}: {v}")),
-        (None, None) => {}
+        label = None;
+        let (key, value) = line.split_once(':').ok_or(format!("前書きに読めない行があります: {line}"))?;
+        let value = unquote(value);
+        match key.trim() {
+            "id" if value != id => return Err(format!("ファイル名とidが違います(id: {value})")),
+            "id" => node.id = value,
+            "kind" => node.kind = value,
+            "title" => node.title = value,
+            "fixed" => node.fixed = Some(value).filter(|v| !v.is_empty()),
+            "refs" => label = Some(BRANCH.into()),
+            key if key.starts_with([' ', '-']) || value.is_empty() && !line.trim_end().ends_with(['"', ':']) => {
+                return Err(format!("前書きに読めない行があります: {line}"));
+            }
+            key => {
+                node.fields.insert(key.into(), value);
+            }
+        }
     }
-    Ok(format!("---\n{}{}", lines.join("\n"), &rest[end..]))
+    if node.id.is_empty() {
+        return Err("idがありません".into());
+    }
+    one_of(&node.kind, &KINDS, "kind")?;
+    Ok(node)
+}
+
+pub(crate) fn render(node: &Node) -> String {
+    let mut text = format!("---\nid: {}\nkind: {}\ntitle: {}\n", node.id, node.kind, quote(&node.title));
+    if let Some(topic) = &node.fixed {
+        text.push_str(&format!("fixed: {topic}\n"));
+    }
+    for (key, value) in node.fields.iter().filter(|(_, v)| !v.trim().is_empty()) {
+        text.push_str(&format!("{key}: {}\n", quote(value)));
+    }
+    if !node.refs.is_empty() {
+        text.push_str("refs:\n");
+        let mut labels: Vec<&str> = Vec::new();
+        for r in &node.refs {
+            if !labels.contains(&r.label.as_str()) {
+                labels.push(&r.label);
+            }
+        }
+        for label in labels {
+            let ids: Vec<&str> = node.refs.iter().filter(|r| r.label == label).map(|r| r.to.as_str()).collect();
+            text.push_str(&format!("  {label}: [{}]\n", ids.join(", ")));
+        }
+    }
+    let body = node.body.replace("\r\n", "\n");
+    text.push_str(&format!("---\n\n{}\n", body.trim()));
+    text
 }
 
 pub(crate) fn one_of(value: &str, allowed: &[&str], label: &str) -> Result<()> {
@@ -357,23 +325,63 @@ pub(crate) fn web_url(value: &str) -> Result<()> {
     }
 }
 
-pub(crate) fn is_id(id: &str, prefix: char) -> bool {
-    id.strip_prefix(prefix).is_some_and(|n| n.len() >= 2 && n.chars().all(|c| c.is_ascii_digit()))
+pub(crate) fn is_id(id: &str) -> bool {
+    id.strip_prefix('N').is_some_and(|n| n.len() >= 3 && n.chars().all(|c| c.is_ascii_digit()))
 }
 
-fn next_id<'a>(prefix: char, width: usize, ids: impl Iterator<Item = &'a str>) -> String {
-    let max = ids.filter_map(|id| id.strip_prefix(prefix)?.parse::<u32>().ok()).max().unwrap_or(0);
-    format!("{prefix}{:0width$}", max + 1)
+pub fn is_fixed(kind: &str) -> bool {
+    kind == POSITION || kind == OPINION
+}
+
+/// 関係の名前は、指す側と指される側の種類から決まる
+fn label_for(from: &str, to: &str) -> &'static str {
+    match (from, to) {
+        (_, SOURCE) => FROM,
+        (POSITION | OPINION, INFO) => BASIS,
+        _ => BRANCH,
+    }
+}
+
+/// 項目の中身が、種類ごとの決まりに合っているか
+fn check(node: &Node) -> Result<()> {
+    let get = |key: &str| node.fields.get(key).map(String::as_str).unwrap_or_default();
+    required(&node.title, "題名")?;
+    if !get("url").is_empty() {
+        web_url(get("url"))?;
+    }
+    if !get("review").is_empty() && chrono::NaiveDate::parse_from_str(get("review"), "%Y-%m-%d").is_err() {
+        return Err("見直す日は 2026-01-31 の形で書いてください".into());
+    }
+    match node.kind.as_str() {
+        TOPIC if !get("priority").is_empty() => one_of(get("priority"), &PRIORITIES, "優先度"),
+        INFO => {
+            one_of(get("type"), &TYPES, "情報の区別")?;
+            if get("type") == DIGEST && get("reliability").is_empty() {
+                return Ok(());
+            }
+            one_of(get("reliability"), &RELIABILITIES, "信頼度")
+        }
+        SOURCE => {
+            required(get("url"), "URL")?;
+            required(get("category"), "分類")?;
+            one_of(get("reliability"), &RELIABILITIES, "信頼度")
+        }
+        _ => Ok(()),
+    }
 }
 
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
-        let store = Self { root: io(root.canonicalize(), root)? };
-        for dir in ["data", "sources", "topics"] {
-            if !store.root.join(dir).is_dir() {
-                return Err(format!(
-                    "optreeのデータフォルダではありません({dir} フォルダがありません)"
-                ));
+        let mut store = Self { root: io(root.canonicalize(), root)?, migrated: false };
+        if !store.root.join("nodes").is_dir() {
+            if !legacy::is_legacy(&store.root) {
+                return Err("optreeのデータフォルダではありません(nodes フォルダがありません)".into());
+            }
+            // 前の形のフォルダ。元のファイルには触らず、nodes に写しを作る
+            let _lock = store.lock()?;
+            if !store.root.join("nodes").is_dir() {
+                legacy::migrate(&store.root)?;
+                store.migrated = true;
             }
         }
         Ok(store)
@@ -388,14 +396,9 @@ impl Store {
         if occupied {
             return Err("空のフォルダを選んでください".into());
         }
-        for dir in ["data", "sources", "topics", "screenshots"] {
-            io(fs::create_dir_all(root.join(dir)), root)?;
-        }
         write(&root.join("README.md"), include_str!("../template/README.md"))?;
-        write(&root.join("data/README.md"), include_str!("../template/data.md"))?;
-        write(&root.join("sources/README.md"), include_str!("../template/sources.md"))?;
-        write(&root.join("topics/README.md"), include_str!("../template/topics.md"))?;
-        write(&root.join("screenshots/README.md"), include_str!("../template/screenshots.md"))?;
+        io(fs::create_dir(root.join("nodes")), root)?;
+        write(&root.join("nodes/README.md"), include_str!("../template/nodes.md"))?;
         Self::open(root)
     }
 
@@ -413,254 +416,255 @@ impl Store {
         Ok(file)
     }
 
-    /// フォルダの外を指すパスとmd以外を拒む
-    fn doc_path(&self, relative: &str) -> Result<PathBuf> {
-        let path = Path::new(relative);
-        let inside = path.components().all(|c| matches!(c, Component::Normal(_)));
-        let hidden = path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
-        if !inside || hidden || relative.contains(['\\', ':']) || path.extension().is_none_or(|e| e != "md") {
-            return Err(format!("開けないファイルです: {relative}"));
-        }
-        let full = self.root.join(path);
-        let parent = full.parent().unwrap_or(&self.root);
-        if !io(parent.canonicalize(), parent)?.starts_with(&self.root)
-            || full.is_symlink()
-        {
-            return Err(format!("データフォルダの外は開けません: {relative}"));
-        }
-        Ok(full)
-    }
-
-    pub fn read_doc(&self, relative: &str) -> Result<String> {
-        read(&self.doc_path(relative)?)
-    }
-
-    /// base は編集を始めたときの中身。その後に変わっていたら上書きしない
-    pub fn write_doc(&self, relative: &str, base: &str, text: &str) -> Result<()> {
-        let path = self.doc_path(relative)?;
-        let _lock = self.lock()?;
-        if read(&path)? != base.replace("\r\n", "\n") {
-            return Err("編集中にファイルが変わりました。開き直してから編集してください".into());
-        }
-        write(&path, &text.replace("\r\n", "\n"))
-    }
-
     pub fn snapshot(&self) -> Result<Snapshot> {
         let mut problems = Vec::new();
-        let items = self.items(&mut problems)?;
-        let topics = self.topics(&mut problems)?;
-        let opinions = self.opinions(&mut problems)?;
+        let nodes = self.nodes(&mut problems)?;
+        let known: HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        for node in &nodes {
+            for to in node.refs.iter().map(|r| &r.to).chain(&node.fixed).filter(|to| !known.contains(to.as_str())) {
+                problems.push(format!("nodes/{}.md: 参照している {to} がありません", node.id));
+            }
+            if is_fixed(&node.kind) && node.fixed.is_none() {
+                problems.push(format!("nodes/{}.md: {} には、固定するトピック(fixed)が必要です", node.id, node.kind));
+            }
+        }
         let highlights = self.highlights(&mut problems);
-        Ok(Snapshot {
-            root: self.root.to_string_lossy().into_owned(),
-            topics,
-            items,
-            sources: self.sources()?,
-            opinions,
-            highlights,
-            captures: self.captures(),
-            problems,
-        })
+        let root = self.root.to_string_lossy().into_owned();
+        Ok(Snapshot { root, migrated: self.migrated, nodes, highlights, captures: self.captures(), problems })
     }
 
-    fn items(&self, problems: &mut Vec<String>) -> Result<Vec<Item>> {
-        let dir = self.root.join("data");
-        let mut items = Vec::new();
+    fn nodes(&self, problems: &mut Vec<String>) -> Result<Vec<Node>> {
+        let dir = self.root.join("nodes");
+        let mut nodes = Vec::new();
         for entry in io(fs::read_dir(&dir), &dir)?.filter_map(|e| e.ok()) {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(id) = name.strip_suffix(".md").filter(|id| is_id(id, 'D')) else { continue };
-            match read(&entry.path()).and_then(|text| self.parse_item(id, &text)) {
-                Ok(item) => items.push(item),
-                Err(e) => problems.push(format!("data/{name}: {e}")),
+            let Some(id) = name.strip_suffix(".md").filter(|id| is_id(id)) else { continue };
+            match read(&entry.path()).and_then(|text| self.parse(id, &text)) {
+                Ok(node) => nodes.push(node),
+                Err(e) => problems.push(format!("nodes/{name}: {e}")),
             }
         }
-        items.sort_by_key(|i| i.id[1..].parse::<u32>().unwrap_or(u32::MAX));
-        Ok(items)
+        nodes.sort_by_key(|n| n.id[1..].parse::<u32>().unwrap_or(u32::MAX));
+        Ok(nodes)
     }
 
-    fn parse_item(&self, id: &str, text: &str) -> Result<Item> {
-        let (fields, body) = front_matter(text).ok_or("前書きを読めません")?;
-        let get = |key: &str| {
-            fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default()
-        };
-        if get("id") != id {
-            return Err(format!("ファイル名とidが違います(id: {})", get("id")));
-        }
-        let title = body.lines().find_map(|l| l.strip_prefix("# ")).unwrap_or(id).trim().to_string();
-        let content: Vec<&str> = body
-            .lines()
-            .filter(|l| !l.starts_with("# ") && !l.starts_with("情報源: ") && !l.starts_with("[スクリーンショット]"))
-            .collect();
-        let shot = get("screenshot");
-        let screenshot = Path::new(&shot)
+    fn parse(&self, id: &str, text: &str) -> Result<Node> {
+        let mut node = parse(id, text)?;
+        let shot = node.fields.get("screenshot").cloned().unwrap_or_default();
+        // 名前だけを受け付け、フォルダの外を指すものは無視する
+        node.image = Path::new(&shot)
             .file_name()
-            .filter(|n| *n == shot.as_str())
-            .filter(|n| self.root.join("screenshots").join(n).is_file())
+            .filter(|n| *n == shot.as_str() && self.root.join("screenshots").join(n).is_file())
             .map(|_| format!("screenshots/{shot}"));
-        Ok(Item {
-            id: id.into(),
-            topic: get("topic"),
-            kind: get("kind"),
-            reliability: get("reliability"),
-            source: get("source"),
-            date: get("date"),
-            url: get("url"),
-            retrieved: get("retrieved"),
-            screenshot,
-            checked: Some(get("checked")).filter(|c| !c.is_empty()),
-            title,
-            body: content.join("\n").trim().to_string(),
+        Ok(node)
+    }
+
+    fn path(&self, id: &str) -> Result<PathBuf> {
+        let path = self.root.join(format!("nodes/{id}.md"));
+        if !is_id(id) || path.is_symlink() || !path.is_file() {
+            return Err(format!("ノード {id} がありません"));
+        }
+        Ok(path)
+    }
+
+    pub fn node(&self, id: &str) -> Result<Node> {
+        self.parse(id, &read(&self.path(id)?)?)
+    }
+
+    fn save(&self, node: &Node) -> Result<()> {
+        write(&self.root.join(format!("nodes/{}.md", node.id)), &render(node))
+    }
+
+    /// 消したノードの番号は、魚拓やハイライトと混ざらないように使い回さない
+    fn next_id(&self) -> String {
+        let names = ["nodes", "trash"].into_iter().filter_map(|d| fs::read_dir(self.root.join(d)).ok()).flatten();
+        let max = names
+            .filter_map(|e| e.ok()?.file_name().to_str()?.strip_prefix('N')?.strip_suffix(".md")?.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0);
+        format!("N{:03}", max + 1)
+    }
+
+    /// 指す先を確かめる。固定のノードは、ほかの場所からは指せない
+    fn target(&self, from: &Node, to: &str) -> Result<Ref> {
+        let node = self.node(to)?;
+        if is_fixed(&node.kind) {
+            return Err(format!("{to} は{}なので、1つのトピックの中にだけ置けます", node.kind));
+        }
+        if from.id == to {
+            return Err("自分自身は参照できません".into());
+        }
+        Ok(Ref { label: label_for(&from.kind, &node.kind).into(), to: to.into() })
+    }
+
+    pub fn add_node(&self, new: &NewNode) -> Result<String> {
+        one_of(&new.kind, &KINDS, "種類")?;
+        if new.kind == OPINION {
+            return Err("自分の意見は、意見の欄から書いてください".into());
+        }
+        let _lock = self.lock()?;
+        self.insert(new)
+    }
+
+    fn insert(&self, new: &NewNode) -> Result<String> {
+        let mut node = Node {
+            id: self.next_id(),
+            kind: new.kind.clone(),
+            title: one_line(&new.title),
+            body: new.body.clone(),
+            fields: new.fields.iter().map(|(k, v)| (k.clone(), one_line(v))).filter(|(_, v)| !v.is_empty()).collect(),
+            ..Default::default()
+        };
+        if let Some(key) = node.fields.keys().find(|k| !k.chars().all(|c| c.is_ascii_lowercase()) || is_reserved(k)) {
+            return Err(format!("使えない項目です: {key}"));
+        }
+        node.fields.insert("added".into(), today());
+        for to in &new.refs {
+            let r = self.target(&node, to)?;
+            if !node.refs.contains(&r) {
+                node.refs.push(r);
+            }
+        }
+        check(&node)?;
+        let has = |label: &str| node.refs.iter().any(|r| r.label == label);
+        match node.kind.as_str() {
+            INFO => {
+                required(&node.body, "内容")?;
+                if node.fields.get("type").is_none_or(|t| t != DIGEST) && !has(FROM) {
+                    return Err("どの情報源の情報かを、参照に入れてください".into());
+                }
+            }
+            POSITION => {
+                required(node.fields.get("who").map(String::as_str).unwrap_or_default(), "だれの立場か")?;
+                if !has(BASIS) {
+                    return Err("根拠になる情報の番号を1つ以上付けてください".into());
+                }
+            }
+            SOURCE => {
+                let url = node.fields.get("url");
+                let same = self.nodes(&mut vec![])?.into_iter().find(|n| n.kind == SOURCE && n.fields.get("url") == url);
+                if let Some(same) = same {
+                    return Err(format!("同じURLの情報源があります: {} {}", same.id, same.title));
+                }
+            }
+            _ => {}
+        }
+        let mut parent = new.parent.as_deref().filter(|p| !p.is_empty()).map(|p| self.node(p)).transpose()?;
+        if is_fixed(&node.kind) {
+            let topic = parent.take().filter(|p| p.kind == TOPIC);
+            node.fixed = Some(topic.ok_or(format!("{}を置くトピックを選んでください", node.kind))?.id);
+        }
+        let path = self.root.join(format!("nodes/{}.md", node.id));
+        let mut file = io(OpenOptions::new().write(true).create_new(true).open(&path), &path)?;
+        io(file.write_all(render(&node).as_bytes()), &path)?;
+        if let Some(mut parent) = parent {
+            parent.refs.push(Ref { label: label_for(&parent.kind, &node.kind).into(), to: node.id.clone() });
+            self.save(&parent)?;
+        }
+        Ok(node.id)
+    }
+
+    /// 自分の意見は書き直さず、新しい版を足す
+    pub fn add_opinion(&self, new: &NewOpinion) -> Result<String> {
+        required(&new.view, "考え")?;
+        let mut body = section(&new.view);
+        for (heading, part) in [("理由", &new.reason), ("迷っていること", &new.doubt), ("前回から変わったこと", &new.change)] {
+            let part = section(part);
+            if !part.is_empty() {
+                body.push_str(&format!("\n\n## {heading}\n\n{part}"));
+            }
+        }
+        let fields = [("date", today()), ("review", new.review.clone())];
+        let _lock = self.lock()?;
+        self.insert(&NewNode {
+            kind: OPINION.into(),
+            title: headline(&new.view),
+            body,
+            fields: fields.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+            refs: new.refs.clone(),
+            parent: Some(new.topic.clone()),
         })
     }
 
-    fn sources(&self) -> Result<Vec<Source>> {
-        let text = read(&self.root.join("sources/README.md"))?;
-        let mut sources = Vec::new();
-        for table in tables(&text) {
-            for row in table.rows.iter().filter(|r| r.len() >= 5 && is_id(&r[0], 'S')) {
-                let link = LINK.captures(&row[1]);
-                sources.push(Source {
-                    id: row[0].clone(),
-                    name: link.as_ref().map_or_else(|| row[1].clone(), |c| c[1].to_string()),
-                    url: link.map(|c| c[2].to_string()).unwrap_or_default(),
-                    provides: row[2].clone(),
-                    reliability: row[3].clone(),
-                    status: row[4].split([':', ':']).next().unwrap_or_default().trim().to_string(),
-                    category: table.heading.clone(),
-                });
-            }
-        }
-        Ok(sources)
-    }
-
-    fn topics(&self, problems: &mut Vec<String>) -> Result<Vec<Topic>> {
-        let text = read(&self.root.join("topics/README.md"))?;
-        let mut topics = Vec::new();
-        for table in tables(&text).iter().filter(|t| t.header.iter().any(|h| h == "トピック")) {
-            for row in &table.rows {
-                let get = |name: &str| {
-                    let at = table.header.iter().position(|h| h == name);
-                    at.and_then(|i| row.get(i)).cloned().unwrap_or_default()
-                };
-                let id = get("番号");
-                let Some(dir) = self.topic_dir(&id) else {
-                    problems.push(format!("topics/README.md: {id} のフォルダがありません"));
-                    continue;
-                };
-                let mut files: Vec<String> = io(fs::read_dir(&dir), &dir)?
-                    .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned()))
-                    .filter(|n| n.ends_with(".md") && !n.starts_with('.'))
-                    .collect();
-                files.sort();
-                topics.push(Topic {
-                    branches: self.branches(&dir)?,
-                    dir: format!("topics/{}", dir.file_name().unwrap_or_default().to_string_lossy()),
-                    title: plain(&get("トピック")),
-                    priority: get("優先度"),
-                    next: plain(&get("次の動き")),
-                    reason: plain(&get("関わる理由")),
-                    status: plain(&get("状態")),
-                    id,
-                    files,
-                });
-            }
-        }
-        Ok(topics)
-    }
-
-    fn topic_dir(&self, id: &str) -> Option<PathBuf> {
-        if !is_id(id, 'T') {
-            return None;
-        }
-        fs::read_dir(self.root.join("topics"))
-            .ok()?
-            .filter_map(|e| e.ok())
-            .find(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                e.path().is_dir() && name.strip_prefix(id).is_some_and(|r| r.is_empty() || r.starts_with('-'))
-            })
-            .map(|e| e.path())
-    }
-
-    fn branches(&self, dir: &Path) -> Result<Vec<Branch>> {
-        let mut branches: Vec<Branch> = Vec::new();
-        for name in ["positions.md", "README.md"] {
-            let path = dir.join(name);
-            if !path.is_file() {
-                continue;
-            }
-            for table in tables(&read(&path)?) {
-                let head: Vec<&str> = table.header.iter().map(String::as_str).collect();
-                let confirmed = match head[..] {
-                    ["立場", _, ..] if head.contains(&"データ") => true,
-                    ["考え方", "まず確かめる情報源", ..] => false,
-                    _ => continue,
-                };
-                for row in table.rows.iter().filter(|r| r.len() >= 2) {
-                    let found = refs(&row[1..].join(" "));
-                    if !confirmed {
-                        branches.push(Branch { stance: plain(&row[0]), confirmed, holders: vec![], refs: found });
-                        continue;
-                    }
-                    let stance = plain(&row[1]);
-                    let reason = if head.len() > 3 { row.get(2).map(|r| plain(r)).unwrap_or_default() } else { String::new() };
-                    let short = NOTE.replace_all(&stance, "").trim().to_string();
-                    let key = if short.is_empty() { stance.clone() } else { short };
-                    let holder = Holder { name: plain(&row[0]), stance, reason, refs: found.clone() };
-                    match branches.iter_mut().find(|b| b.confirmed && b.stance == key) {
-                        Some(branch) => {
-                            branch.refs.extend(found.into_iter().filter(|r| !branch.refs.contains(r)).collect::<Vec<_>>());
-                            branch.holders.push(holder);
-                        }
-                        None => branches.push(Branch { stance: key, confirmed, holders: vec![holder], refs: found }),
-                    }
-                }
-            }
-            if !branches.is_empty() {
-                break;
-            }
-        }
-        Ok(branches)
-    }
-
-    pub fn add_item(&self, new: &NewItem) -> Result<String> {
-        one_of(&new.kind, &KINDS, "種類")?;
-        one_of(&new.reliability, &RELIABILITIES, "信頼度")?;
-        required(&new.title, "題名")?;
-        required(&new.body, "内容")?;
-        if !new.url.is_empty() {
-            web_url(&new.url)?;
-        }
+    pub fn update_node(&self, id: &str, patch: &NodePatch) -> Result<()> {
         let _lock = self.lock()?;
-        let topic_dir = self.topic_dir(&new.topic).ok_or(format!("トピック {} がありません", new.topic))?;
-        let sources = self.sources()?;
-        let source = sources.iter().find(|s| s.id == new.source).ok_or(format!("情報源 {} がありません", new.source))?;
+        let mut node = self.node(id)?;
+        if node.kind == OPINION && (patch.title.is_some() || patch.body.is_some()) {
+            return Err("前の意見は書き直さず、新しい版を足してください".into());
+        }
+        if let Some(title) = &patch.title {
+            node.title = one_line(title);
+        }
+        if let Some(body) = &patch.body {
+            if patch.base.as_ref().is_some_and(|b| b.replace("\r\n", "\n").trim() != node.body) {
+                return Err("編集中に中身が変わりました。開き直してから編集してください".into());
+            }
+            node.body = body.clone();
+        }
+        for (key, value) in &patch.fields {
+            if !key.chars().all(|c| c.is_ascii_lowercase()) || is_reserved(key) {
+                return Err(format!("使えない項目です: {key}"));
+            }
+            node.fields.insert(key.clone(), one_line(value));
+        }
+        match patch.checked {
+            Some(true) => drop(node.fields.insert("checked".into(), today())),
+            Some(false) => drop(node.fields.remove("checked")),
+            None => {}
+        }
+        node.fields.retain(|_, v| !v.is_empty());
+        check(&node)?;
+        self.save(&node)
+    }
 
-        let dir = self.root.join("data");
-        let names: Vec<String> = io(fs::read_dir(&dir), &dir)?
-            .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().strip_suffix(".md")?.to_string()))
+    pub fn link(&self, from: &str, to: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let mut node = self.node(from)?;
+        let r = self.target(&node, to)?;
+        if node.refs.iter().any(|r| r.to == to) {
+            return Err("もうつながっています".into());
+        }
+        node.refs.push(r);
+        self.save(&node)
+    }
+
+    /// 参照だけを外す。指されていたノードは残る
+    pub fn unlink(&self, from: &str, to: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let mut node = self.node(from)?;
+        let gone: Vec<Ref> = node.refs.extract_if(.., |r| r.to == to).collect();
+        let Some(gone) = gone.first() else { return Err("つながっていません".into()) };
+        let needed = matches!((node.kind.as_str(), gone.label.as_str()), (INFO, FROM) | (POSITION, BASIS));
+        if needed && !node.refs.iter().any(|r| r.label == gone.label) {
+            return Err(format!("{}は1つ以上必要です。先に別のものを加えてください", gone.label));
+        }
+        self.save(&node)
+    }
+
+    /// ノードと、そこに固定されたノードを trash に移し、ほかからの参照を外す。移した番号を返す
+    pub fn remove_node(&self, id: &str) -> Result<Vec<String>> {
+        let _lock = self.lock()?;
+        self.path(id)?;
+        let nodes = self.nodes(&mut vec![])?;
+        let gone: Vec<String> = nodes
+            .iter()
+            .filter(|n| n.id == id || n.fixed.as_deref() == Some(id))
+            .map(|n| n.id.clone())
             .collect();
-        let id = next_id('D', 3, names.iter().map(String::as_str));
-        let title = new.title.split_whitespace().collect::<Vec<_>>().join(" ");
-        let note = if new.note.trim().is_empty() { "特になし。" } else { new.note.trim() };
-        let page = if new.url.is_empty() { String::new() } else { format!("[元のページ]({}) / ", new.url) };
-        let text = format!(
-            "---\nid: {id}\ntopic: {}\nkind: {}\nreliability: {}\nsource: {}\ndate: {}\nurl: {}\nretrieved: {}\nscreenshot: {NOT_CAPTURED}\n---\n# {title}\n\n{}\n\n**注意**: {note}\n\n情報源: [{} {}](../sources/README.md) / {page}[トピック](../topics/{}/README.md)\n",
-            new.topic, new.kind, new.reliability, new.source, quote(&new.date), quote(&new.url), today(),
-            new.body.trim().replace("\r\n", "\n"), source.id, source.name,
-            topic_dir.file_name().unwrap_or_default().to_string_lossy(),
-        );
-        let path = dir.join(format!("{id}.md"));
-        let mut file = io(OpenOptions::new().write(true).create_new(true).open(&path), &path)?;
-        io(file.write_all(text.as_bytes()), &path)?;
-
-        let row = format!(
-            "| {id} | {} | {} | {} | [{}]({id}.md) | {} |",
-            new.kind, new.reliability, cell(&new.date), cell(&title), new.source
-        );
-        self.append_row("data/README.md", |t| t.header.first().is_some_and(|h| h == "番号"), &row)?;
-        self.mark_source_used(&new.source, &id)?;
-        Ok(id)
+        for mut node in nodes.into_iter().filter(|n| !gone.contains(&n.id)) {
+            let before = node.refs.len();
+            node.refs.retain(|r| !gone.contains(&r.to));
+            if node.refs.len() != before {
+                self.save(&node)?;
+            }
+        }
+        let trash = self.root.join("trash");
+        io(fs::create_dir_all(&trash), &trash)?;
+        for id in &gone {
+            let path = self.path(id)?;
+            io(fs::rename(&path, trash.join(format!("{id}.md"))), &path)?;
+        }
+        Ok(gone)
     }
 
     pub(crate) fn append_row(&self, relative: &str, pick: impl Fn(&Table) -> bool, row: &str) -> Result<()> {
@@ -670,82 +674,11 @@ impl Store {
         write(&path, &insert_line(&text, table.end, row))
     }
 
-    fn mark_source_used(&self, source: &str, item: &str) -> Result<()> {
-        let path = self.root.join("sources/README.md");
-        let text = read(&path)?;
-        let link = format!("[{item}](../data/{item}.md)");
-        let start = format!("| {source} |");
-        let lines: Vec<String> = text
-            .lines()
-            .map(|line| {
-                if !line.starts_with(&start) {
-                    return line.to_string();
-                }
-                let trimmed = line.trim_end().trim_end_matches('|').trim_end();
-                let (front, status) = trimmed.rsplit_once('|').unwrap_or((trimmed, ""));
-                if status.contains("使用中") && status.contains("](") {
-                    format!("{trimmed}、{link} |")
-                } else {
-                    format!("{front}| 使用中: {link} |")
-                }
-            })
-            .collect();
-        write(&path, &(lines.join("\n") + "\n"))
-    }
-
-    pub fn update_item(&self, id: &str, patch: &ItemPatch) -> Result<()> {
-        if !is_id(id, 'D') {
-            return Err(format!("データの番号ではありません: {id}"));
-        }
-        if let Some(kind) = &patch.kind {
-            one_of(kind, &KINDS, "種類")?;
-        }
-        if let Some(reliability) = &patch.reliability {
-            one_of(reliability, &RELIABILITIES, "信頼度")?;
-        }
-        let _lock = self.lock()?;
-        let path = self.root.join(format!("data/{id}.md"));
-        let mut text = read(&path)?;
-        for (key, value) in [("kind", &patch.kind), ("reliability", &patch.reliability)] {
-            if let Some(value) = value {
-                text = set_field(&text, key, Some(value))?;
-            }
-        }
-        if let Some(checked) = patch.checked {
-            text = set_field(&text, "checked", checked.then(today).as_deref())?;
-        }
-        write(&path, &text)?;
-
-        // 一覧の表も合わせる
-        let list = self.root.join("data/README.md");
-        let start = format!("| {id} |");
-        let lines: Vec<String> = read(&list)?
-            .lines()
-            .map(|line| match line.starts_with(&start).then(|| split_row(line)).flatten() {
-                Some(mut cells) if cells.len() >= 3 => {
-                    if let Some(kind) = &patch.kind {
-                        cells[1] = kind.clone();
-                    }
-                    if let Some(reliability) = &patch.reliability {
-                        cells[2] = reliability.clone();
-                    }
-                    format!("| {} |", cells.iter().map(|c| cell(c)).collect::<Vec<_>>().join(" | "))
-                }
-                _ => line.to_string(),
-            })
-            .collect();
-        write(&list, &(lines.join("\n") + "\n"))
-    }
-
     pub fn attach_image(&self, id: &str, extension: &str, bytes: &[u8]) -> Result<String> {
-        if !is_id(id, 'D') {
-            return Err(format!("データの番号ではありません: {id}"));
-        }
         let extension = extension.to_lowercase();
         one_of(&extension, &IMAGE_EXTENSIONS, "画像の形式")?;
         let _lock = self.lock()?;
-        let path = self.root.join(format!("data/{id}.md"));
-        let text = read(&path)?;
+        let mut node = self.node(id)?;
         let dir = self.root.join("screenshots");
         io(fs::create_dir_all(&dir), &dir)?;
         // 前の画像は証拠なので消さず、同じ日の2枚目からは番号を付ける
@@ -755,214 +688,28 @@ impl Store {
             .find(|n| !dir.join(n).exists())
             .unwrap();
         io(fs::write(dir.join(&name), bytes), &dir)?;
-
-        let mut text = set_field(&text, "screenshot", Some(&name))?;
-        let link = format!("[スクリーンショット](../screenshots/{name})");
-        text = match text.lines().find(|l| l.starts_with("[スクリーンショット](")).map(String::from) {
-            Some(old) => text.replace(&old, &link),
-            None => match text.rfind("\n情報源: ") {
-                Some(at) => format!("{}\n{link}\n{}", &text[..at], &text[at..]),
-                None => format!("{}\n\n{link}\n", text.trim_end()),
-            },
-        };
-        write(&path, &text)?;
-        let list = dir.join("README.md");
-        if list.is_file() {
-            let line = format!("- [{name}]({name}): [{id}](../data/{id}.md)\n");
-            write(&list, &(read(&list)?.trim_end().to_string() + "\n" + &line))?;
-        }
+        node.fields.insert("screenshot".into(), name.clone());
+        self.save(&node)?;
         Ok(name)
     }
+}
 
-    pub fn add_source(&self, new: &NewSource) -> Result<String> {
-        required(&new.name, "名前")?;
-        required(&new.category, "分類")?;
-        one_of(&new.reliability, &RELIABILITIES, "信頼度")?;
-        web_url(&new.url)?;
-        let _lock = self.lock()?;
-        let sources = self.sources()?;
-        if let Some(same) = sources.iter().find(|s| s.url == new.url) {
-            return Err(format!("同じURLの情報源があります: {} {}", same.id, same.name));
-        }
-        let id = next_id('S', 2, sources.iter().map(|s| s.id.as_str()));
-        let row = format!(
-            "| {id} | [{}]({}) | {} | {} | 候補 |",
-            cell(&new.name), new.url, cell(&new.provides), new.reliability
-        );
-        let category = cell(&new.category);
-        if sources.iter().any(|s| s.category == category) {
-            self.append_row("sources/README.md", |t| t.heading == category, &row)?;
-        } else {
-            let path = self.root.join("sources/README.md");
-            let text = read(&path)?;
-            let section = format!(
-                "\n\n## {category}\n\n| 番号 | 情報源 | 取れるデータ | 基本の信頼度 | 状態 |\n|---|---|---|---|---|\n{row}\n"
-            );
-            write(&path, &(text.trim_end().to_string() + &section))?;
-        }
-        Ok(id)
-    }
+/// 前書きで別の意味を持つ名前と、アプリだけが書く項目
+fn is_reserved(key: &str) -> bool {
+    matches!(key, "" | "id" | "kind" | "title" | "fixed" | "refs" | "added" | "checked" | "screenshot")
+}
 
-    pub fn add_topic(&self, new: &NewTopic) -> Result<String> {
-        required(&new.title, "題名")?;
-        one_of(&new.priority, &PRIORITIES, "優先度")?;
-        let slug_ok = !new.slug.starts_with('-')
-            && new.slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if !slug_ok {
-            return Err("フォルダ名は英小文字、数字、ハイフンで書いてください".into());
-        }
-        let _lock = self.lock()?;
-        let dir = self.root.join("topics");
-        let names: Vec<String> = io(fs::read_dir(&dir), &dir)?
-            .filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().split('-').next()?.to_string()))
-            .collect();
-        let id = next_id('T', 3, names.iter().map(String::as_str));
-        let title = cell(&new.title);
-        let next = if new.next.trim().is_empty() { "未調査".into() } else { cell(&new.next) };
-        let folder = if new.slug.is_empty() { id.clone() } else { format!("{id}-{}", new.slug) };
-        io(fs::create_dir(dir.join(&folder)), &dir)?;
-        write(
-            &dir.join(&folder).join("README.md"),
-            &format!("# {id} {title}\n\n優先度: {} / 次の動き: {next}\n\n## 今わかっていること\n\nまだ調べていない。\n", new.priority),
-        )?;
-        let row = format!(
-            "| {} | {id} | [{title}](./{folder}/README.md) | {next} | {} | 入口だけ作成 |",
-            new.priority, cell(&new.reason)
-        );
-        self.append_row("topics/README.md", |t| t.header.iter().any(|h| h == "トピック"), &row)?;
-        Ok(id)
-    }
+/// 本文の見出しが、区切りの見出しと混ざらないようにする
+pub(crate) fn section(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    text.trim().lines().map(|l| if l.starts_with("## ") { format!("#{l}") } else { l.into() }).collect::<Vec<_>>().join("\n")
+}
 
-    pub fn add_position(&self, new: &NewPosition) -> Result<()> {
-        required(&new.holder, "立場を取る人や団体")?;
-        required(&new.stance, "考え方")?;
-        if new.refs.is_empty() {
-            return Err("根拠になるデータの番号を1つ以上付けてください".into());
-        }
-        let _lock = self.lock()?;
-        let dir = self.topic_dir(&new.topic).ok_or(format!("トピック {} がありません", new.topic))?;
-        for id in &new.refs {
-            if !is_id(id, 'D') || !self.root.join(format!("data/{id}.md")).is_file() {
-                return Err(format!("データ {id} がありません"));
-            }
-        }
-        let links = new.refs.iter().map(|d| format!("[{d}](../../data/{d}.md)")).collect::<Vec<_>>().join(" ");
-        let is_positions = |t: &Table| {
-            t.header.first().is_some_and(|h| h == "立場") && t.header.iter().any(|h| h == "データ")
-        };
-        for name in ["positions.md", "README.md"] {
-            let path = dir.join(name);
-            let Ok(text) = read(&path) else { continue };
-            let Some(table) = tables(&text).into_iter().find(is_positions) else { continue };
-            let last = table.header.len() - 1;
-            let row: Vec<String> = (0..=last)
-                .map(|i| match i {
-                    0 => cell(&new.holder),
-                    1 if last == 2 && !new.reason.trim().is_empty() => cell(&format!("{}。{}", new.stance, new.reason)),
-                    1 => cell(&new.stance),
-                    i if i == last => links.clone(),
-                    2 => cell(&new.reason),
-                    _ => String::new(),
-                })
-                .collect();
-            return write(&path, &insert_line(&text, table.end, &format!("| {} |", row.join(" | "))));
-        }
-        write(
-            &dir.join("positions.md"),
-            &format!(
-                "# 立場の一覧\n\n順番に優劣の意味はない。\n\n| 立場 | 考え方 | 主な理由 | データ |\n|---|---|---|---|\n| {} | {} | {} | {links} |\n",
-                cell(&new.holder), cell(&new.stance), cell(&new.reason)
-            ),
-        )
-    }
-
-    fn opinions(&self, problems: &mut Vec<String>) -> Result<Vec<Opinion>> {
-        let dir = self.root.join("opinions");
-        let mut opinions = Vec::new();
-        let Ok(topics) = fs::read_dir(&dir) else { return Ok(opinions) };
-        for folder in topics.filter_map(|e| e.ok()) {
-            let topic = folder.file_name().to_string_lossy().into_owned();
-            if !is_id(&topic, 'T') || !folder.path().is_dir() {
-                continue;
-            }
-            for entry in io(fs::read_dir(folder.path()), &folder.path())?.filter_map(|e| e.ok()) {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.starts_with('.') || !name.ends_with(".md") {
-                    continue;
-                }
-                let file = format!("opinions/{topic}/{name}");
-                let text = read(&entry.path())?;
-                let Some((fields, body)) = front_matter(&text) else {
-                    problems.push(format!("{file}: 前書きを読めません"));
-                    continue;
-                };
-                let get = |key: &str| {
-                    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default()
-                };
-                let part = |heading: &str| {
-                    let start = format!("## {heading}");
-                    let lines = body.lines().skip_while(|l| *l != start).skip(1);
-                    lines.take_while(|l| !l.starts_with("## ")).collect::<Vec<_>>().join("\n").trim().to_string()
-                };
-                opinions.push(Opinion {
-                    topic: topic.clone(),
-                    date: get("date"),
-                    next_review: get("next_review"),
-                    refs: refs(&get("refs")),
-                    view: part("考え"),
-                    reason: part("理由"),
-                    doubt: part("迷っていること"),
-                    change: part("前回から変わったこと"),
-                    file,
-                });
-            }
-        }
-        // 同じ日の2件目以降は 2026-01-02-02.md のように続くので、名前の順が書いた順になる
-        opinions.sort_by(|a, b| a.file.trim_end_matches(".md").cmp(b.file.trim_end_matches(".md")));
-        Ok(opinions)
-    }
-
-    pub fn add_opinion(&self, new: &NewOpinion) -> Result<String> {
-        required(&new.view, "考え")?;
-        if !new.next_review.is_empty() && chrono::NaiveDate::parse_from_str(&new.next_review, "%Y-%m-%d").is_err() {
-            return Err("見直す日は 2026-01-31 の形で書いてください".into());
-        }
-        let _lock = self.lock()?;
-        self.topic_dir(&new.topic).ok_or(format!("トピック {} がありません", new.topic))?;
-        for id in &new.refs {
-            if !is_id(id, 'D') || !self.root.join(format!("data/{id}.md")).is_file() {
-                return Err(format!("データ {id} がありません"));
-            }
-        }
-        let dir = self.root.join("opinions").join(&new.topic);
-        io(fs::create_dir_all(&dir), &dir)?;
-        let date = today();
-        let name = (1..)
-            .map(|n| if n == 1 { format!("{date}.md") } else { format!("{date}-{n:02}.md") })
-            .find(|n| !dir.join(n).exists())
-            .unwrap();
-        let mut text = format!(
-            "---\ntopic: {}\ndate: {date}\nnext_review: {}\nrefs: {}\n---\n# 自分の意見\n",
-            new.topic, new.next_review, new.refs.join(" ")
-        );
-        for (heading, part) in [
-            ("考え", &new.view),
-            ("理由", &new.reason),
-            ("迷っていること", &new.doubt),
-            ("前回から変わったこと", &new.change),
-        ] {
-            // 本文の見出しが、区切りの見出しと混ざらないようにする
-            let part = part.replace("\r\n", "\n");
-            let part: Vec<String> = part
-                .trim()
-                .lines()
-                .map(|l| if l.starts_with("## ") { format!("#{l}") } else { l.to_string() })
-                .collect();
-            if !part.is_empty() {
-                text.push_str(&format!("\n## {heading}\n\n{}\n", part.join("\n")));
-            }
-        }
-        write(&dir.join(&name), &text)?;
-        Ok(format!("opinions/{}/{name}", new.topic))
+/// 一覧に出す短い題名
+pub(crate) fn headline(text: &str) -> String {
+    let text = one_line(text);
+    match text.char_indices().nth(60) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text,
     }
 }

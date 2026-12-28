@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-node"
+description = "Enables the remove_node command without any pre-configured scope."
+commands.allow = ["remove_node"]
+
+[[permission]]
+identifier = "deny-remove-node"
+description = "Denies the remove_node command without any pre-configured scope."
+commands.deny = ["remove_node"]

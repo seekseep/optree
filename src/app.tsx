@@ -1,52 +1,69 @@
 import { listen } from '@tauri-apps/api/event'
-import { DatabaseIcon, LibraryIcon, SettingsIcon, TreesIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowLeftIcon, ChevronRightIcon, MessageSquareIcon, PanelLeftCloseIcon } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChatPanel } from '@/components/chat-panel'
 import { Logo } from '@/components/logo'
+import { nameOf } from '@/components/parts'
+import { Sidebar } from '@/components/sidebar'
+import { Tree } from '@/components/tree'
+import { Button } from '@/components/ui/button'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { api, type Snapshot } from '@/lib/api'
 import { Chat } from '@/lib/chat'
+import { graphOf, type Graph } from '@/lib/graph'
+import { askFolder, greet, remember, type Host } from '@/lib/guide'
 import { tauriTransport } from '@/lib/transport'
 import { UiContext, type Ui, type View } from '@/lib/ui'
 import { cn } from '@/lib/utils'
-import { DataView } from '@/views/data'
-import { Home } from '@/views/home'
+import { NodeView } from '@/views/node'
 import { OriginalView } from '@/views/original'
 import { SettingsView } from '@/views/settings'
-import { SourcesView } from '@/views/sources'
-import { TopicView } from '@/views/topic'
-import { Welcome } from '@/views/welcome'
 
 const chat = new Chat(tauriTransport)
+const HOME: View = { name: 'tree' }
+
+const keyOf = (view: View) => `${view.name}:${'id' in view ? (view.id ?? '') : ''}`
+
+/** 上に重ねる。もう重なっている画面なら、そこまで戻る */
+function push(stack: View[], view: View) {
+  const at = stack.findIndex((v) => keyOf(v) === keyOf(view))
+  return at >= 0 ? stack.slice(0, at + 1) : [...stack, view]
+}
 
 /** チャットのClaudeから届いた「この画面を開いて」を、画面の移動に直す */
-function commandToView(command: { view: string; id: string }): View | null {
-  switch (command.view) {
-    case 'home': return { name: 'home' }
-    case 'sources': return { name: 'sources' }
-    case 'data': return { name: 'data', id: command.id || undefined }
-    case 'topic': return { name: 'topic', id: command.id }
-    case 'opinion': return { name: 'topic', id: command.id, tab: 'opinion' }
-    case 'original': return { name: 'original', id: command.id }
+function commandToView({ view, id }: { view: string; id: string }): View | null {
+  switch (view) {
+    case 'home': return HOME
+    case 'tree': case 'node': case 'original': return { name: view, id }
     default: return null
   }
 }
 
-const NAV = [
-  { view: { name: 'home' } as View, label: '意見の木', icon: TreesIcon },
-  { view: { name: 'data' } as View, label: 'データ', icon: DatabaseIcon },
-  { view: { name: 'sources' } as View, label: '情報源', icon: LibraryIcon },
-]
+function titleOf(view: View, graph: Graph) {
+  if (view.name === 'settings') return '設定'
+  const node = view.id ? graph.byId.get(view.id) : undefined
+  if (!node) return '全体のツリー'
+  return view.name === 'tree' ? `${nameOf(node)}のツリー` : view.name === 'original' ? '原本' : nameOf(node)
+}
 
 export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
-  const [ready, setReady] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<View>({ name: 'home' })
+  const [stack, setStack] = useState<View[]>([HOME])
+  const [chatOpen, setChatOpen] = useState(true)
   const [draft, setDraft] = useState('')
+  const [words, setWords] = useState('')
+  const graph = useMemo(() => snapshot && graphOf(snapshot), [snapshot])
+
+  // 消されたノードの画面は片付ける
+  const shown = stack.filter((v) => v.name === 'settings' || !v.id || graph?.byId.has(v.id))
+  const view = shown.at(-1) ?? HOME
+
+  const go = useCallback((next: View) => setStack((s) => push(s, next)), [])
+  /** メニューから開くときは、重ねた画面を片付ける */
+  const start = useCallback((next: View) => setStack(push([HOME], next)), [])
 
   const reload = useCallback(async () => {
     try {
@@ -55,96 +72,142 @@ export function App() {
       toast.error(String(e))
     }
   }, [])
-  const open = useCallback(async (run: () => Promise<Snapshot | null>) => {
+
+  const host = useRef<Host>(null!)
+  const open = useCallback(async (run: () => Promise<Snapshot | null>, first = false) => {
     try {
       const next = await run()
+      if (!next) return askFolder(host.current)
       await chat.reset()
       setSnapshot(next)
-      setView({ name: 'home' })
-      setError(null)
+      setStack([HOME])
+      await greet(host.current, next, !first)
     } catch (e) {
-      setError(String(e))
-      toast.error(String(e))
-    } finally {
-      setReady(true)
+      // 前のフォルダが見つからないときも、チャットの続きで選び直せる
+      askFolder(host.current, String(e))
     }
   }, [])
+  host.current ??= { chat, go: start, open: (run) => void open(run) }
 
-  useEffect(() => { void open(api.openLast) }, [open])
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    void open(api.openLast, true)
+  }, [open])
   useEffect(() => {
     const stops = [
       listen('data-changed', () => void reload()),
-      listen<{ view: string; id: string }>('ui-command', ({ payload }) => {
+      listen<{ view: string; id: string }>('ui-command', async ({ payload }) => {
         const next = commandToView(payload)
-        if (next) setView(next)
+        if (!next) return
+        // 加えたばかりのノードを開くことがあるので、先に読み直す
+        await reload()
+        go(next)
       }),
     ]
     return () => stops.forEach((s) => void s.then((stop) => stop()))
-  }, [reload])
+  }, [reload, go])
+
+  // いま見ているものをClaudeに伝え、「これ」で話が通じるようにする
+  const topicId = graph && 'id' in view && view.id ? (graph.byId.get(view.id)!.fixed ?? view.id) : undefined
+  useEffect(() => {
+    if (!graph || !snapshot) return
+    const node = 'id' in view && view.id ? graph.byId.get(view.id) : undefined
+    chat.scene = () => (node ? `いま開いているもの: ${node.id} ${node.kind}「${node.title}」(${view.name === 'original' ? '原本' : view.name === 'tree' ? 'ツリー' : '中身'})` : '')
+    if (topicId && graph.byId.get(topicId)?.kind === 'トピック') remember(snapshot.root, topicId)
+  }, [graph, snapshot, view, topicId])
 
   const send = useCallback((text: string) => {
+    setChatOpen(true)
     const { phase } = chat.getState()
     if (phase === 'idle' || phase === 'ready') return void chat.send(text)
     setDraft(text)
     toast('Claudeが答え終わったら、入力欄の文を送ってください')
   }, [])
 
-  const ui = useMemo<Ui | null>(() => snapshot && { snapshot, view, go: setView, reload, ask: setDraft, send }, [snapshot, view, reload, send])
-  if (!ready) return null
-  if (!ui || !snapshot) return <><Welcome error={error} onOpen={open} /><Toaster /></>
-
-  const topic = 'id' in view && view.name === 'topic' ? snapshot.topics.find((t) => t.id === view.id) : undefined
-  const original = view.name === 'original' ? snapshot.items.find((i) => i.id === view.id) : undefined
-  const content =
-    view.name === 'data' ? <DataView id={view.id} />
-    : view.name === 'sources' ? <SourcesView />
-    : view.name === 'settings' ? <SettingsView onOpen={open} />
-    : topic ? <TopicView topic={topic} tab={view.name === 'topic' ? view.tab : undefined} />
-    : original ? <OriginalView key={original.id} item={original} />
-    : <Home />
-
-  // 選んでいるものと、マウスを載せただけのものを見分けられるようにする
-  const item = (active: boolean) => cn(
-    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-    active ? 'bg-sidebar-accent font-medium' : 'hover:bg-sidebar-accent/50',
+  const ui = useMemo<Ui | null>(
+    () => snapshot && graph && { snapshot, graph, view, go, reload, send },
+    [snapshot, graph, view, go, reload, send],
   )
-  const link = ({ view: target, label, icon: Icon }: (typeof NAV)[number]) => (
-    <button key={label} className={item(view.name === target.name)}
-      aria-current={view.name === target.name ? 'page' : undefined} onClick={() => setView(target)}>
-      <Icon className="text-muted-foreground size-4" />{label}
-    </button>
-  )
+  const restart = async () => {
+    await chat.reset()
+    if (snapshot) await greet(host.current, snapshot, false)
+    else askFolder(host.current)
+  }
+
+  const render = (v: View) => {
+    if (v.name === 'settings') return <SettingsView onOpen={(run) => void open(run)} />
+    const node = v.id ? graph!.byId.get(v.id) : undefined
+    if (!node) return <Tree />
+    return v.name === 'tree' ? <Tree node={node} /> : v.name === 'node' ? <NodeView node={node} /> : <OriginalView key={node.id} item={node} />
+  }
+
   return (
     <UiContext value={ui}>
       <TooltipProvider delayDuration={300}>
         <ResizablePanelGroup orientation="horizontal">
           {/* 原本を見ている間は、ページを広く見せるためにメニューを隠す */}
-          {!original && <><ResizablePanel id="nav" defaultSize="15rem" minSize="11rem" maxSize="22rem">
-            <nav aria-label="メニュー" className="bg-sidebar flex h-full flex-col">
-              <div className="flex h-12 items-center gap-2 px-4 text-base font-semibold tracking-tight"><Logo className="text-primary size-6" />optree</div>
-              <div className="grid gap-0.5 px-2">
-                {NAV.map(link)}
+          {view.name !== 'original' && <>
+            <ResizablePanel id="nav" defaultSize="14rem" minSize="11rem" maxSize="22rem"><Sidebar ui={ui} start={start} text={words} setText={setWords} /></ResizablePanel>
+            <ResizableHandle />
+          </>}
+          {chatOpen && <>
+            <ResizablePanel id="chat" defaultSize="24rem" minSize="18rem" maxSize="44rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} onRestart={restart} /></ResizablePanel>
+            <ResizableHandle />
+          </>}
+          <ResizablePanel id="main" minSize="26rem">
+            <main className="flex h-full flex-col">
+              <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+                <Button size="icon-sm" variant="ghost" aria-label={chatOpen ? 'チャットを閉じる' : 'チャットを開く'} title={chatOpen ? 'チャットを閉じる' : 'チャットを開く'}
+                  aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
+                  {chatOpen ? <PanelLeftCloseIcon /> : <MessageSquareIcon />}
+                </Button>
+                {ui && <>
+                  <Button size="sm" variant="ghost" disabled={shown.length < 2} onClick={() => setStack(shown.slice(0, -1))}><ArrowLeftIcon />戻る</Button>
+                  <ol aria-label="重なっている画面" className="flex min-w-0 flex-1 items-center gap-1">
+                    {shown.map((v, i) => {
+                      const last = i === shown.length - 1
+                      return (
+                        <Fragment key={keyOf(v)}>
+                          {i > 0 && <ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />}
+                          <li className={cn('min-w-0', last ? 'shrink' : 'shrink-[4]')}>
+                            <button disabled={last} aria-current={last ? 'page' : undefined} title={titleOf(v, ui.graph)}
+                              className={cn('focus-visible:ring-ring/50 block w-full truncate rounded px-1 outline-none focus-visible:ring-2', last ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}
+                              onClick={() => setStack(shown.slice(0, i + 1))}>{titleOf(v, ui.graph)}</button>
+                          </li>
+                        </Fragment>
+                      )
+                    })}
+                  </ol>
+                </>}
+              </header>
+              <div className="relative min-h-0 flex-1">
+                {!ui ? <Before /> : shown.map((v, i) => {
+                  const top = i === shown.length - 1
+                  // 下の画面は、開いた枝や読んでいた位置を保つために残す。原本は別の窓を重ねるので、一番上のときだけ出す
+                  if (!top && v.name === 'original') return null
+                  return <div key={keyOf(v)} className={cn('bg-background absolute inset-0', !top && 'invisible')} inert={!top}>{render(v)}</div>
+                })}
               </div>
-              <h2 className="text-muted-foreground mt-5 px-4 text-xs font-medium">トピック</h2>
-              <div className="mt-1 min-h-0 flex-1 overflow-auto px-2 pb-3">
-                {snapshot.topics.map((t) => (
-                  <button key={t.id} className={item(topic?.id === t.id)}
-                    aria-current={topic?.id === t.id ? 'page' : undefined} onClick={() => setView({ name: 'topic', id: t.id })}>
-                    <span className="truncate" title={t.title}>{t.title}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="border-t p-2">{link({ view: { name: 'settings' }, label: '設定', icon: SettingsIcon })}</div>
-            </nav>
+            </main>
           </ResizablePanel>
-          <ResizableHandle /></>}
-          <ResizablePanel id="main" minSize="30rem"><main className="h-full">{content}</main></ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel id="chat" defaultSize="23rem" minSize="17rem" maxSize="40rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} /></ResizablePanel>
         </ResizablePanelGroup>
-        {/* チャットの入力欄に重ならない高さに出す */}
-        <Toaster position="bottom-right" offset={{ bottom: 116 }} />
+        <Toaster position="bottom-right" />
       </TooltipProvider>
     </UiContext>
+  )
+}
+
+/** データフォルダを決めるまでのメイン。することはチャットで聞く */
+function Before() {
+  return (
+    <div className="flex h-full items-center justify-center p-10">
+      <div className="max-w-sm">
+        <Logo className="text-primary mb-5 size-14" />
+        <h1 className="text-2xl font-semibold tracking-tight">自分の意見の木を作る</h1>
+        <p className="text-muted-foreground mt-3 leading-7">左のチャットに答えていくと、調べたことや立場ごとの意見が、ここに枝になって増えていきます。</p>
+      </div>
+    </div>
   )
 }

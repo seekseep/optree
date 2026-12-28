@@ -1,5 +1,5 @@
 //! 原本に付けるハイライトと、その根拠として残す魚拓(ページの写し)。
-//! ハイライトは highlights/D001.md に1件1見出しで、魚拓は snapshots/D001/ に置き、一覧を snapshots/README.md に書く。
+//! ハイライトは highlights/N001.md に1件1見出しで、魚拓は snapshots/N001/ に置き、一覧を snapshots/README.md に書く。
 
 use crate::store::*;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ const CLAUDE: &str = "Claude";
 const CANDIDATE: &str = "候補";
 const KEPT: &str = "残す";
 const LIST: &str = "snapshots/README.md";
-const LIST_HEADER: &str = "# 魚拓の一覧\n\nハイライトを付けたときなどに残した、原本のページの写し。前の写しは消さず、変わっていれば新しく残す。\n\n| データ | 魚拓 | 残した日時 | 元のURL |\n|---|---|---|---|\n";
+const LIST_HEADER: &str = "# 魚拓の一覧\n\nハイライトを付けたときなどに残した、原本のページの写し。前の写しは消さず、変わっていれば新しく残す。\n\n| 情報 | 魚拓 | 残した日時 | 元のURL |\n|---|---|---|---|\n";
 /// 写しの中では、スクリプトも外への通信も一切動かさない
 pub const CAPTURE_CSP: &str =
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
@@ -85,10 +85,6 @@ pub struct HighlightPatch {
 /// 改行や空白の入り方は画面と写しで変わるので、除いてから比べる
 pub fn squash(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace() && *c != '\u{feff}').collect()
-}
-
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// ページ内の位置(#以降)の違いは、同じページとして扱う
@@ -171,7 +167,7 @@ impl Store {
         let mut found = Vec::new();
         for entry in files.filter_map(|e| e.ok()) {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(item) = name.strip_suffix(".md").filter(|id| is_id(id, 'D')) else { continue };
+            let Some(item) = name.strip_suffix(".md").filter(|id| is_id(id)) else { continue };
             match read(&entry.path()) {
                 Ok(text) => found.extend(parse(item, &text)),
                 Err(e) => problems.push(format!("highlights/{name}: {e}")),
@@ -184,7 +180,7 @@ impl Store {
     pub fn captures(&self) -> Vec<Capture> {
         let Ok(text) = read(&self.root().join(LIST)) else { return vec![] };
         let rows = tables(&text).into_iter().flat_map(|t| t.rows);
-        rows.filter(|r| r.len() >= 4 && is_id(&r[0], 'D'))
+        rows.filter(|r| r.len() >= 4 && is_id(&r[0]))
             .filter_map(|r| {
                 let name = LINK.captures(&r[1])?[1].to_string();
                 let path = format!("snapshots/{}/{name}", r[0]);
@@ -194,10 +190,10 @@ impl Store {
             .collect()
     }
 
-    /// snapshots/D001/名前.html の形だけを通す
+    /// snapshots/N001/名前.html の形だけを通す
     fn capture_file(&self, path: &str) -> Result<std::path::PathBuf> {
         let parts: Vec<&str> = path.split('/').collect();
-        let valid = matches!(parts[..], ["snapshots", item, name] if is_id(item, 'D')
+        let valid = matches!(parts[..], ["snapshots", item, name] if is_id(item)
             && name.strip_suffix(".html").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '-')));
         let full = self.root().join(path);
         if !valid || full.is_symlink() || !full.is_file() {
@@ -216,10 +212,7 @@ impl Store {
     }
 
     fn item_exists(&self, id: &str) -> Result<()> {
-        if is_id(id, 'D') && self.root().join(format!("data/{id}.md")).is_file() {
-            return Ok(());
-        }
-        Err(format!("データ {id} がありません"))
+        if self.node(id)?.kind == INFO { Ok(()) } else { Err(format!("{id} は情報ではありません")) }
     }
 
     /// 同じページを同じ本文で残した写し

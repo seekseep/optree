@@ -3,9 +3,9 @@
 //! 日本語は単語の区切りが無く、FTS5標準のtrigramでは「原発」のような2文字の語を引けない。
 //! そのため文字を2つずつ(bigram)に切ってから入れ、語句検索で引く。
 
-use crate::store::{Result, Snapshot, Store};
+use crate::store::{Result, Snapshot};
 use rusqlite::{Connection, params, params_from_iter};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
@@ -13,21 +13,13 @@ use unicode_normalization::UnicodeNormalization;
 #[serde(default)]
 pub struct Query {
     pub text: String,
-    pub topic: Option<String>,
     pub kind: Option<String>,
+    #[serde(rename = "type")]
+    pub info_type: Option<String>,
     pub reliability: Option<String>,
-    pub source: Option<String>,
+    /// このノードと直接つながるものだけにする
+    pub near: Option<String>,
     pub limit: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Hit {
-    /// data / topic / source / opinion
-    pub target: String,
-    pub id: String,
-    /// トピックや意見のファイル。それ以外は空
-    pub file: String,
-    pub title: String,
 }
 
 pub struct Index {
@@ -85,86 +77,68 @@ impl Index {
         }
         .map_err(err)?;
         db.execute_batch(
-            "DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS grams;
+            "DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS grams; DROP TABLE IF EXISTS links;
              CREATE TABLE docs(
-               rowid INTEGER PRIMARY KEY, target TEXT NOT NULL, id TEXT NOT NULL, file TEXT NOT NULL,
-               title TEXT NOT NULL, body TEXT NOT NULL, topic TEXT NOT NULL, kind TEXT NOT NULL,
-               reliability TEXT NOT NULL, source TEXT NOT NULL, date TEXT NOT NULL);
+               rowid INTEGER PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL, reliability TEXT NOT NULL);
+             CREATE TABLE links(a TEXT NOT NULL, b TEXT NOT NULL);
+             CREATE INDEX links_a ON links(a); CREATE INDEX links_b ON links(b);
              CREATE VIRTUAL TABLE grams USING fts5(title, body, content='', tokenize='unicode61 remove_diacritics 0');",
         )
         .map_err(err)?;
         Ok(Self { db })
     }
 
-    pub fn rebuild(&mut self, store: &Store, snapshot: &Snapshot) -> Result<()> {
+    pub fn rebuild(&mut self, snapshot: &Snapshot) -> Result<()> {
         let tx = self.db.transaction().map_err(err)?;
-        tx.execute_batch("DELETE FROM docs; INSERT INTO grams(grams) VALUES('delete-all');").map_err(err)?;
+        tx.execute_batch("DELETE FROM docs; DELETE FROM links; INSERT INTO grams(grams) VALUES('delete-all');").map_err(err)?;
         {
-            let mut doc = tx.prepare("INSERT INTO docs VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)").map_err(err)?;
+            let mut doc = tx.prepare("INSERT INTO docs VALUES(?1,?2,?3,?4,?5)").map_err(err)?;
             let mut gram = tx.prepare("INSERT INTO grams(rowid,title,body) VALUES(?1,?2,?3)").map_err(err)?;
-            let mut row = 0i64;
-            let mut add = |f: [&str; 10]| -> Result<()> {
-                row += 1;
-                doc.execute(params![row, f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]]).map_err(err)?;
-                gram.execute(params![row, grams(&format!("{} {}", f[1], f[3])), grams(f[4])]).map_err(err)?;
-                Ok(())
-            };
-            for i in &snapshot.items {
-                add(["data", &i.id, "", &i.title, &i.body, &i.topic, &i.kind, &i.reliability, &i.source, &i.date])?;
-            }
-            for s in &snapshot.sources {
-                let body = format!("{} {} {}", s.provides, s.category, s.url);
-                add(["source", &s.id, "", &s.name, &body, "", "", &s.reliability, &s.id, ""])?;
-            }
-            for o in &snapshot.opinions {
-                let title = snapshot.topics.iter().find(|t| t.id == o.topic).map_or("", |t| &t.title);
-                let body = format!("{}\n{}\n{}\n{}", o.view, o.reason, o.doubt, o.change);
-                add(["opinion", &o.topic, &o.file, title, &body, &o.topic, "", "", "", &o.date])?;
-            }
-            for t in &snapshot.topics {
-                for file in &t.files {
-                    let body = store.read_doc(&format!("{}/{file}", t.dir)).unwrap_or_default();
-                    add(["topic", &t.id, file, &t.title, &body, &t.id, "", "", "", ""])?;
+            let mut link = tx.prepare("INSERT INTO links VALUES(?1,?2)").map_err(err)?;
+            for (row, n) in (1i64..).zip(&snapshot.nodes) {
+                let get = |key: &str| n.fields.get(key).map(String::as_str).unwrap_or_default();
+                doc.execute(params![row, n.id, n.kind, get("type"), get("reliability")]).map_err(err)?;
+                let title = format!("{} {} {}", n.id, n.title, get("who"));
+                let words = ["next", "reason", "provides", "category", "url", "date"].map(get).join(" ");
+                gram.execute(params![row, grams(&title), grams(&format!("{}\n{words}", n.body))]).map_err(err)?;
+                for to in n.refs.iter().map(|r| &r.to).chain(&n.fixed) {
+                    link.execute(params![n.id, to]).map_err(err)?;
                 }
             }
         }
         tx.commit().map_err(err)
     }
 
-    pub fn search(&self, query: &Query) -> Result<Vec<Hit>> {
-        let mut sql = String::from("SELECT docs.target, docs.id, docs.file, docs.title FROM docs");
+    /// 合うノードの番号を、合い方の強い順に返す
+    pub fn search(&self, query: &Query) -> Result<Vec<String>> {
+        let mut sql = String::from("SELECT docs.id FROM docs");
         let mut wheres: Vec<String> = Vec::new();
-        let mut values: Vec<String> = Vec::new();
+        let mut values: Vec<&str> = Vec::new();
         let expression = match_expression(&query.text);
         if let Some(expression) = &expression {
             sql.push_str(" JOIN grams ON grams.rowid = docs.rowid");
-            values.push(expression.clone());
+            values.push(expression);
             wheres.push("grams MATCH ?".into());
         } else if !query.text.trim().is_empty() {
             return Ok(vec![]);
         }
-        for (column, value) in [
-            ("topic", &query.topic),
-            ("kind", &query.kind),
-            ("reliability", &query.reliability),
-            ("source", &query.source),
-        ] {
+        for (column, value) in [("kind", &query.kind), ("type", &query.info_type), ("reliability", &query.reliability)] {
             if let Some(value) = value {
-                values.push(value.clone());
+                values.push(value);
                 wheres.push(format!("docs.{column} = ?"));
             }
+        }
+        if let Some(near) = &query.near {
+            values.extend([near.as_str(), near.as_str()]);
+            wheres.push("docs.id IN (SELECT b FROM links WHERE a = ? UNION SELECT a FROM links WHERE b = ?)".into());
         }
         if !wheres.is_empty() {
             sql.push_str(&format!(" WHERE {}", wheres.join(" AND ")));
         }
         sql.push_str(if expression.is_some() { " ORDER BY bm25(grams, 4.0, 1.0)" } else { " ORDER BY docs.rowid" });
-        sql.push_str(&format!(" LIMIT {}", query.limit.unwrap_or(200).min(1000)));
+        sql.push_str(&format!(" LIMIT {}", query.limit.unwrap_or(1000).min(1000)));
         let mut statement = self.db.prepare(&sql).map_err(err)?;
-        let hits = statement
-            .query_map(params_from_iter(values), |r| {
-                Ok(Hit { target: r.get(0)?, id: r.get(1)?, file: r.get(2)?, title: r.get(3)? })
-            })
-            .map_err(err)?;
+        let hits = statement.query_map(params_from_iter(values), |r| r.get(0)).map_err(err)?;
         hits.collect::<rusqlite::Result<_>>().map_err(err)
     }
 }

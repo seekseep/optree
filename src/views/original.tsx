@@ -1,15 +1,15 @@
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ExternalLinkIcon, HighlighterIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ExternalLinkIcon, HighlighterIcon, RotateCwIcon, TriangleAlertIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { toast } from 'sonner'
 import { HighlightList } from '@/components/highlights'
 import { Markdown } from '@/components/markdown'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { api, type Highlight, type Item, type Mark } from '@/lib/api'
+import { api, type Highlight, type Mark, type Node } from '@/lib/api'
 import { useUi } from '@/lib/ui'
-import { ItemFacts } from './data'
+import { Facts } from './node'
 
 /** webviewは1つだけなので、開く、動かす、閉じるを頼んだ順に行う */
 let queue: Promise<unknown> = Promise.resolve()
@@ -23,10 +23,11 @@ function inOrder<T>(work: () => Promise<T>) {
 const CAPTURE_URL = /^(snapshot:\/\/localhost|http:\/\/snapshot\.localhost)\//
 
 /** 元のページと記録を並べ、自分の目で確かめる。ページは別のwebviewを左の枠に重ねて出す */
-export function OriginalView({ item }: { item: Item }) {
-  const { snapshot, go, reload, send } = useUi()
+export function OriginalView({ item }: { item: Node }) {
+  const { snapshot, reload, send } = useUi()
+  const page = item.fields.url ?? ''
   const frame = useRef<HTMLDivElement>(null)
-  const [url, setUrl] = useState(item.url)
+  const [url, setUrl] = useState(page)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<string | null>(null)
   const [tab, setTab] = useState('record')
@@ -47,7 +48,7 @@ export function OriginalView({ item }: { item: Item }) {
     let live = true
     let timer: ReturnType<typeof setTimeout>
     inOrder(async () => {
-      if (live) await api.browserOpen(item.url, bounds())
+      if (live) await api.browserOpen(page, bounds())
     }).catch((e) => { if (live) setFailure(String(e)) })
     const fit = () => void inOrder(async () => {
       if (live) await api.browserFit()
@@ -80,7 +81,7 @@ export function OriginalView({ item }: { item: Item }) {
       stops.forEach((s) => void s.then((stop) => stop()))
       void inOrder(api.browserClose)
     }
-  }, [item.url, bounds])
+  }, [page, bounds])
 
   // ページを開いたときと、ハイライトが変わったときに、印を描き直す
   const marks = highlights.map((h) => [h.id, h.kind, h.candidate, h.quote].join()).join('\n')
@@ -150,7 +151,6 @@ export function OriginalView({ item }: { item: Item }) {
         <Button size="sm" variant="outline" disabled={busy} onClick={() => mark('大事')}><HighlighterIcon style={{ color: 'var(--mark-keep)' }} />大事</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => mark('注意')}><TriangleAlertIcon style={{ color: 'var(--mark-care)' }} />注意</Button>
         <Button size="icon-sm" variant="ghost" aria-label="普段のブラウザで開く" onClick={() => openUrl(viewing?.url ?? url)}><ExternalLinkIcon /></Button>
-        <Button size="icon-sm" variant="ghost" aria-label="閉じる" onClick={() => go({ name: 'data', id: item.id })}><XIcon /></Button>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[1fr_18rem]">
         <div ref={frame} className="text-muted-foreground min-w-0 p-6">{failure ?? 'ページを開いています'}</div>
@@ -160,12 +160,12 @@ export function OriginalView({ item }: { item: Item }) {
           <Tabs value={tab} onValueChange={setTab} className="mt-3">
             <TabsList className="w-full"><TabsTrigger value="record">記録</TabsTrigger><TabsTrigger value="marks">ハイライト{highlights.length > 0 && ` ${highlights.length}`}</TabsTrigger></TabsList>
             <TabsContent value="record">
-              <div className="mt-2"><ItemFacts item={item} /></div>
+              <div className="mt-2"><Facts node={item} /></div>
               <Markdown text={item.body} className="mt-5" />
               <div className="mt-6 grid gap-3 border-t pt-4">
-                {item.checked
-                  ? <Button variant="outline" onClick={() => run(() => api.updateItem(item.id, { checked: false }))}>確かめた印を外す</Button>
-                  : <Button onClick={() => run(() => api.updateItem(item.id, { checked: true }), '今日の日付で記録しました')}><CheckIcon />自分の目で確かめた</Button>}
+                {item.fields.checked
+                  ? <Button variant="outline" onClick={() => run(() => api.updateNode(item.id, { checked: false }))}>確かめた印を外す</Button>
+                  : <Button onClick={() => run(() => api.updateNode(item.id, { checked: true }), '今日の日付で記録しました')}><CheckIcon />自分の目で確かめた</Button>}
                 <div tabIndex={0} className="text-muted-foreground focus-visible:ring-ring/50 rounded-md border border-dashed p-3 text-xs leading-5 outline-none focus-visible:ring-2">
                   画像を残すには、画面を撮ってからここを選び、貼り付けます。
                 </div>

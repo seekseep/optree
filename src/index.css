@@ -133,13 +133,18 @@
 .md pre { @apply bg-muted overflow-x-auto rounded-md p-3; }
 .md blockquote { @apply text-muted-foreground border-l-2 pl-4; }
 
+.opinion > p:first-child { @apply text-base font-medium; }
+.opinion h2 { @apply text-muted-foreground mt-4 text-xs font-medium; }
+.opinion h2 + * { @apply mt-1; }
+
 /* 意見の木の枝 */
-.branches { @apply relative flex flex-col justify-center gap-3 pl-10; }
-.branches > li { @apply relative flex items-center; }
-.branches > li::before { content: ''; @apply absolute -left-5 top-1/2 h-px w-5; background: var(--branch); }
+.branches { @apply relative flex flex-col gap-3 pl-10; }
+.branches > li { @apply relative flex items-start; }
+/* 幹を上にそろえ、枝が多くても幹が見えるようにする */
+.branches > li::before { content: ''; @apply absolute -left-5 h-px w-5; top: 1.25rem; background: var(--branch); }
 .branches > li::after { content: ''; @apply absolute -left-5 w-px; top: -0.375rem; bottom: -0.375rem; background: var(--branch); }
-.branches > li:first-child::after { top: 50%; }
-.branches > li:last-child::after { bottom: 50%; }
+.branches > li:first-child::after { top: 1.25rem; }
+.branches > li:last-child::after { bottom: auto; height: calc(1.625rem + 1px); }
 .branches > li:only-child::after { display: none; }
-.branches::before { content: ''; @apply absolute left-0 top-1/2 h-px w-5; background: var(--branch); }
+.branches::before { content: ''; @apply absolute left-0 h-px w-5; top: 1.25rem; background: var(--branch); }
 .tree { --branch: color-mix(in oklch, var(--primary) 45%, var(--background)); }
