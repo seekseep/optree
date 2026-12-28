@@ -13,7 +13,7 @@ export function Home() {
   const due = latest.filter((o) => o.next_review && o.next_review <= today())
   return (
     <Page
-      title="my opinion tree"
+      title="自分の意見の木"
       lead="自分の目で見る。継続して見る。他の立場を知る。"
       actions={<AddTopic trigger={<Button size="sm" variant="outline"><PlusIcon />トピックを加える</Button>} />}
     >
