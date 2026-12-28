@@ -1,6 +1,6 @@
 import { PlusIcon } from 'lucide-react'
 import { AddTopic } from '@/components/forms'
-import { Page, ReliabilityBar } from '@/components/parts'
+import { NextStep, Page, ReliabilityBar } from '@/components/parts'
 import { Button } from '@/components/ui/button'
 import { growth } from '@/lib/api'
 import { useUi } from '@/lib/ui'
@@ -38,7 +38,11 @@ export function Home() {
           </ul>
         </section>
       )}
-      <table className="w-full">
+      {snapshot.topics.length === 0 ? (
+        <NextStep title="まず、知りたいトピックを1つ加えましょう" action={<AddTopic trigger={<Button><PlusIcon />トピックを加える</Button>} />}>
+          ニュースで気になったことや、暮らしや仕事に関わることから選べます。加えたら、情報を集めて立場ごとの意見を見ていきます。
+        </NextStep>
+      ) : <table className="w-full">
         <thead className="bg-background text-muted-foreground sticky top-0 z-10 text-left text-xs">
           <tr className="*:border-b *:px-3 *:py-2 *:font-medium *:whitespace-nowrap *:first:pl-6 *:last:pr-6">
             <th>トピック</th><th>次の動き</th><th>立場</th><th>データの信頼度</th><th>原本を確認</th><th>振り返り</th>
@@ -64,7 +68,7 @@ export function Home() {
             )
           })}
         </tbody>
-      </table>
+      </table>}
     </Page>
   )
 }

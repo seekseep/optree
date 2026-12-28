@@ -1,9 +1,11 @@
-import { ChevronRightIcon } from 'lucide-react'
+import { ChevronRightIcon, PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { growth, type Branch, type Topic } from '@/lib/api'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
-import { DataRef } from './parts'
+import { AddItem, AddPosition } from './forms'
+import { DataRef, NextStep } from './parts'
+import { Button } from './ui/button'
 
 function Stance({ branch, mine }: { branch: Branch; mine: boolean }) {
   const [open, setOpen] = useState(true)
@@ -52,7 +54,18 @@ export function OpinionTree({ topic }: { topic: Topic }) {
   const grown = growth(topic, snapshot)
   const latest = snapshot.opinions.filter((o) => o.topic === topic.id).at(-1)
   if (!topic.branches.length) {
-    return <p className="text-muted-foreground p-6">立場はまだありません。「立場を加える」か、チャットで調べるところから始められます。</p>
+    if (!snapshot.items.some((i) => i.topic === topic.id)) {
+      return (
+        <NextStep title="次に、情報を1つ集めましょう" action={<AddItem topic={topic.id} trigger={<Button><PlusIcon />データを加える</Button>} />}>
+          気になるページのURLを貼ると、Claudeが読んで下書きを作ります。どこから読むか迷うときは、右の対話で「公式の資料を探して」と頼めます。
+        </NextStep>
+      )
+    }
+    return (
+      <NextStep title="次に、だれがどう考えているかを加えましょう" action={<AddPosition topic={topic.id} trigger={<Button><PlusIcon />立場を加える</Button>} />}>
+        集めたデータを根拠にして、人や団体の立場を並べます。右の対話で「違う立場も調べて」と頼めます。
+      </NextStep>
+    )
   }
   return (
     <div className="tree w-max p-6">

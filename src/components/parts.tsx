@@ -101,3 +101,14 @@ export function Page({ title, lead, actions, children }: { title: ReactNode; lea
     </div>
   )
 }
+
+/** まだ何も無い画面で、次にすることを1つだけ示す */
+export function NextStep({ title, children, action }: { title: string; children: ReactNode; action: ReactNode }) {
+  return (
+    <section className="max-w-lg px-6 py-10">
+      <h2 className="text-base font-semibold">{title}</h2>
+      <p className="text-muted-foreground mt-2 mb-5 leading-7">{children}</p>
+      {action}
+    </section>
+  )
+}
