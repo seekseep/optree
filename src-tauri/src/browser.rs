@@ -27,6 +27,8 @@ pub struct Bounds {
     y: f64,
     width: f64,
     height: f64,
+    /// 画面の中身の高さ(window.innerHeight)
+    viewport: f64,
 }
 
 #[derive(Clone, Serialize)]
@@ -56,10 +58,20 @@ fn current(app: &AppHandle) -> Result<Webview> {
     app.get_webview(LABEL).ok_or_else(|| "原本のページを開いていません".into())
 }
 
+/// Macでは画面の中身がタイトルバーの下から始まり、重ねるwebviewの位置は窓の上端から数えるので、その差を足す
+fn on_window(app: &AppHandle, mut bounds: Bounds) -> Result<Rect> {
+    let main = app.get_webview(MAIN).ok_or("画面がありません")?;
+    let scale = main.window().scale_factor().map_err(err)?;
+    let height = main.size().map_err(err)?.to_logical::<f64>(scale).height;
+    bounds.y += (height - bounds.viewport).clamp(0.0, 100.0);
+    Ok(bounds.into())
+}
+
 pub fn open(app: &AppHandle, url: &str, bounds: Bounds) -> Result<()> {
     let url = Url::parse(url).ok().filter(web).ok_or(format!("開けないURLです: {url}"))?;
+    let rect = on_window(app, bounds)?;
     if let Some(view) = app.get_webview(LABEL) {
-        view.set_bounds(bounds.into()).map_err(err)?;
+        view.set_bounds(rect).map_err(err)?;
         view.navigate(url).map_err(err)?;
         return view.show().map_err(err);
     }
@@ -85,7 +97,6 @@ pub fn open(app: &AppHandle, url: &str, bounds: Bounds) -> Result<()> {
             false
         });
     let window = app.get_window(MAIN).ok_or("画面がありません")?;
-    let rect: Rect = bounds.into();
     window.add_child(builder, rect.position, rect.size).map_err(err)?;
     Ok(())
 }
@@ -94,7 +105,7 @@ pub fn place(app: &AppHandle, bounds: Option<Bounds>) -> Result<()> {
     let Some(view) = app.get_webview(LABEL) else { return Ok(()) };
     match bounds {
         Some(bounds) => {
-            view.set_bounds(bounds.into()).map_err(err)?;
+            view.set_bounds(on_window(app, bounds)?).map_err(err)?;
             view.show().map_err(err)
         }
         None => view.hide().map_err(err),

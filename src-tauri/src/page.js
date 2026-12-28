@@ -68,10 +68,34 @@
     return { text, places }
   }
 
+  /** Macでは「大事」や「注意」のボタンを押した時点で選択が消えるので、最後に選んだ範囲を覚えておく */
+  function watch() {
+    if (window.__optree) return
+    const memory = (window.__optree = { range: null, passage: null })
+    document.addEventListener('selectionchange', () => {
+      const selected = window.getSelection()
+      if (!selected?.rangeCount || selected.isCollapsed) return
+      memory.range = selected.getRangeAt(0).cloneRange()
+      memory.passage = null
+    })
+    // ページの中を押し直したら、前の選択は取り消されたとみなす
+    const forget = () => { memory.range = memory.passage = null }
+    document.addEventListener('mousedown', forget, true)
+  }
+
   function selection() {
+    const memory = window.__optree ?? {}
     const selected = window.getSelection()
-    if (!selected?.rangeCount || selected.isCollapsed) throw new Error('先に、原本の文章をなぞって選んでください')
-    const range = selected.getRangeAt(0)
+    const range = selected?.rangeCount && !selected.isCollapsed ? selected.getRangeAt(0) : memory.range
+    const passage = memory.passage ?? (range && read(range))
+    if (!passage) throw new Error('先に、原本の文章をなぞって選んでください')
+    // 使い終えた選択が残っていると、次に選ばずに押したときに同じ文へ付いてしまう
+    selected?.removeAllRanges()
+    memory.range = memory.passage = null
+    return passage
+  }
+
+  function read(range) {
     const parts = []
     for (const node of textNodes()) {
       if (!range.intersectsNode(node)) continue
@@ -123,6 +147,15 @@
   }
 
   function paint(highlights) {
+    // 印を描き直すとページの中の範囲がずれるので、先に文章として取り出しておく
+    const memory = window.__optree
+    if (memory?.range && !memory.passage) {
+      try {
+        memory.passage = read(memory.range)
+      } catch {
+        memory.range = null
+      }
+    }
     clear()
     const painted = []
     for (const highlight of highlights) {
@@ -238,7 +271,11 @@
 
   /** 長い1行だけがはみ出しているときは折り返し、それでも残る横幅の比を返す */
   function fit() {
-    const wide = (element) => element.getBoundingClientRect().width > window.innerWidth
+    // 箱は枠に収まり、中の文字だけがはみ出していることもある
+    const wide = (element) => {
+      const { left, width } = element.getBoundingClientRect()
+      return left + Math.max(width, element.scrollWidth) > window.innerWidth + 1
+    }
     // 閉じ忘れたrubyの中では、文章が折り返されない(衆議院の議案本文など)
     for (const ruby of document.querySelectorAll('ruby:not(:has(rt))')) ruby.style.setProperty('display', 'inline', 'important')
     for (const element of document.querySelectorAll('p,li,td,th,dd,span,nobr,div')) {
@@ -247,6 +284,7 @@
     return window.innerWidth / Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, 1)
   }
 
+  watch()
   switch (op) {
     case 'fit': return fit()
     case 'selection': return selection()

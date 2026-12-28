@@ -38,7 +38,7 @@ export type Snapshot = {
 }
 export type Query = { text: string; topic?: string; kind?: string; reliability?: string; source?: string }
 export type Hit = { target: 'data' | 'topic' | 'source' | 'opinion'; id: string; file: string; title: string }
-export type Bounds = { x: number; y: number; width: number; height: number }
+export type Bounds = { x: number; y: number; width: number; height: number; viewport: number }
 export type BackupStatus = { repo: string | null; changes: number; last: string | null }
 export type Requirement = { name: string; found: string | null; ok: boolean; help: string }
 export type AgentStart = { generation: number; cwd: string; mcp: { command: string; args: string[] } }

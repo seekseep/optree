@@ -40,7 +40,7 @@ export function OriginalView({ item }: { item: Item }) {
 
   const bounds = useCallback(() => {
     const r = frame.current!.getBoundingClientRect()
-    return { x: r.x, y: r.y, width: r.width, height: r.height }
+    return { x: r.x, y: r.y, width: r.width, height: r.height, viewport: window.innerHeight }
   }, [])
 
   useEffect(() => {
