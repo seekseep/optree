@@ -17,8 +17,10 @@ export function Welcome({ error, onOpen }: { error: string | null; onOpen: (open
         <Logo className="text-primary mb-5 size-14" />
         <h1 className="text-3xl font-semibold tracking-tight">自分の意見の木を作る</h1>
         <p className="text-muted-foreground mt-3 leading-7">
-          自分の目で見て、続けて見て、他の立場を知る。時間をかけて、自分の意見をまとめます。
-          データは、このPCの選んだフォルダに保存します。
+          トピックごとに情報を集めて、立場ごとの意見も見ながら、理解を深めていきましょう。
+        </p>
+        <p className="text-muted-foreground mt-2 leading-7">
+          まず、データを保存するフォルダをこのPCの中から選びます。
         </p>
         {error && <p role="alert" className="text-destructive mt-4 whitespace-pre-wrap">{error}</p>}
         <div className="mt-8 flex gap-2">
