@@ -39,7 +39,6 @@ const NAV = [
   { view: { name: 'home' } as View, label: '意見の木', icon: TreesIcon },
   { view: { name: 'data' } as View, label: 'データ', icon: DatabaseIcon },
   { view: { name: 'sources' } as View, label: '情報源', icon: LibraryIcon },
-  { view: { name: 'settings' } as View, label: '設定', icon: SettingsIcon },
 ]
 
 export function App() {
@@ -104,7 +103,17 @@ export function App() {
     : original ? <OriginalView key={original.id} item={original} />
     : <Home />
 
-  const item = 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50'
+  // 選んでいるものと、マウスを載せただけのものを見分けられるようにする
+  const item = (active: boolean) => cn(
+    'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+    active ? 'bg-sidebar-accent font-medium' : 'hover:bg-sidebar-accent/50',
+  )
+  const link = ({ view: target, label, icon: Icon }: (typeof NAV)[number]) => (
+    <button key={label} className={item(view.name === target.name)}
+      aria-current={view.name === target.name ? 'page' : undefined} onClick={() => setView(target)}>
+      <Icon className="text-muted-foreground size-4" />{label}
+    </button>
+  )
   return (
     <UiContext value={ui}>
       <TooltipProvider delayDuration={300}>
@@ -114,22 +123,18 @@ export function App() {
             <nav aria-label="メニュー" className="bg-sidebar flex h-full flex-col">
               <div className="flex h-12 items-center gap-2 px-4 text-base font-semibold tracking-tight"><Logo className="text-primary size-6" />optree</div>
               <div className="grid gap-0.5 px-2">
-                {NAV.map(({ view: target, label, icon: Icon }) => (
-                  <button key={label} className={cn(item, view.name === target.name && 'bg-sidebar-accent font-medium')}
-                    aria-current={view.name === target.name ? 'page' : undefined} onClick={() => setView(target)}>
-                    <Icon className="text-muted-foreground size-4" />{label}
-                  </button>
-                ))}
+                {NAV.map(link)}
               </div>
               <h2 className="text-muted-foreground mt-5 px-4 text-xs font-medium">トピック</h2>
               <div className="mt-1 min-h-0 flex-1 overflow-auto px-2 pb-3">
                 {snapshot.topics.map((t) => (
-                  <button key={t.id} className={cn(item, topic?.id === t.id && 'bg-sidebar-accent font-medium')}
+                  <button key={t.id} className={item(topic?.id === t.id)}
                     aria-current={topic?.id === t.id ? 'page' : undefined} onClick={() => setView({ name: 'topic', id: t.id })}>
                     <span className="truncate" title={t.title}>{t.title}</span>
                   </button>
                 ))}
               </div>
+              <div className="border-t p-2">{link({ view: { name: 'settings' }, label: '設定', icon: SettingsIcon })}</div>
             </nav>
           </ResizablePanel>
           <ResizableHandle /></>}
