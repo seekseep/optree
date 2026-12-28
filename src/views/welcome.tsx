@@ -1,5 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { useState } from 'react'
+import { Logo } from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, type Snapshot } from '@/lib/api'
@@ -13,6 +14,7 @@ export function Welcome({ error, onOpen }: { error: string | null; onOpen: (open
   return (
     <main className="flex h-full items-center justify-center p-10">
       <div className="w-full max-w-lg">
+        <Logo className="text-primary mb-5 size-14" />
         <h1 className="text-3xl font-semibold tracking-tight">my opinion tree</h1>
         <p className="text-muted-foreground mt-3 leading-7">
           自分の目で見て、続けて見て、他の立場を知る。時間をかけて、自分の意見をまとめます。

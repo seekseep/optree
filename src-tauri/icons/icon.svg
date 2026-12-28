@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect x="64" y="64" width="896" height="896" rx="200" fill="#f6f4ee"/><g fill="none" stroke="#4a3f35" stroke-linecap="round"><path d="M512 830V470" stroke-width="72"/><path d="M512 640C512 540 340 540 320 400" stroke-width="44"/><path d="M512 590C512 490 690 490 704 350" stroke-width="44"/><path d="M512 500V300" stroke-width="44"/></g><g fill="#3f7d58"><circle cx="312" cy="360" r="92"/><circle cx="512" cy="256" r="104"/><circle cx="716" cy="318" r="86"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#fff"/>
+  <rect x="103" y="103" width="818" height="818" rx="182" fill="none" stroke="#dfe5e1" stroke-width="6"/>
+  <g transform="translate(512 512) scale(0.76) translate(-512 -516)" fill="none" stroke="#235C3C" stroke-width="48" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="512" cy="252" r="120"/>
+    <path d="M512 372V724M512 470L252 616L224 660M512 470L772 616L800 660"/>
+    <circle cx="224" cy="748" r="88"/>
+    <circle cx="512" cy="812" r="88"/>
+    <circle cx="800" cy="748" r="88"/>
+  </g>
+</svg>

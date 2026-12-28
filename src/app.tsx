@@ -3,6 +3,7 @@ import { DatabaseIcon, LibraryIcon, SettingsIcon, TreesIcon } from 'lucide-react
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { ChatPanel } from '@/components/chat-panel'
+import { Logo } from '@/components/logo'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -111,7 +112,7 @@ export function App() {
           {/* 原本を見ている間は、ページを広く見せるためにメニューを隠す */}
           {!original && <><ResizablePanel id="nav" defaultSize="15rem" minSize="11rem" maxSize="22rem">
             <nav aria-label="メニュー" className="bg-sidebar flex h-full flex-col">
-              <div className="flex h-12 items-center px-4 text-base font-semibold tracking-tight">optree</div>
+              <div className="flex h-12 items-center gap-2 px-4 text-base font-semibold tracking-tight"><Logo className="text-primary size-6" />optree</div>
               <div className="grid gap-0.5 px-2">
                 {NAV.map(({ view: target, label, icon: Icon }) => (
                   <button key={label} className={cn(item, view.name === target.name && 'bg-sidebar-accent font-medium')}
