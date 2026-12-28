@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-highlight"
+description = "Enables the update_highlight command without any pre-configured scope."
+commands.allow = ["update_highlight"]
+
+[[permission]]
+identifier = "deny-update-highlight"
+description = "Denies the update_highlight command without any pre-configured scope."
+commands.deny = ["update_highlight"]

@@ -32,6 +32,8 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --mark-keep: #f2c200;
+  --mark-care: #d9581c;
   --level-a: oklch(0.42 0.08 155);
   --level-b: oklch(0.64 0.08 155);
   --level-c: oklch(0.82 0.05 155);

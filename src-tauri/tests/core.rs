@@ -183,3 +183,50 @@ fn real_folder() {
         println!("{q}: {}", index.search(&Query { text: q.into(), ..Default::default() }).unwrap().len());
     }
 }
+
+#[test]
+fn keeps_highlights_and_captures() {
+    use optree_lib::marks::*;
+    let (_dir, store) = sample();
+    store.add_item(&item("a", "b")).unwrap();
+    let page = |text: &str| Page { html: "<html><body>x</body></html>".into(), text: text.into() };
+    let url = "https://example.com/a|b";
+    let point = |quote: &str| Point { quote: quote.into(), note: "見込みの数字".into() };
+    assert!(store.propose_highlights("D001", "注意", &[point("二")]).unwrap_err().contains("魚拓を残す"));
+    let first = store.save_capture("D001", url, &page("予算は\n 1億円。来年も予算は1億円。")).unwrap();
+    // 空白だけの違いや、ページ内の位置の違いでは残し直さない
+    assert_eq!(store.save_capture("D001", &format!("{url}#top"), &page("予算は1億円。来年も 予算は1億円。")).unwrap(), first);
+    let second = store.save_capture("D001", url, &page("予算は2億円。")).unwrap();
+    assert_ne!(first.path, second.path);
+    assert_eq!(store.captures(), [first.clone(), second.clone()]);
+    let html = String::from_utf8(store.capture_html(&first.path).unwrap()).unwrap();
+    assert!(html.find("Content-Security-Policy").unwrap() < html.find("<html").unwrap());
+    for path in ["snapshots/D001/../../README.html", "snapshots/D001/x.html", "../a.html", "snapshots/D001/2026-12-28.txt"] {
+        assert!(store.capture_html(path).is_err(), "{path}");
+    }
+
+    let passage = Passage { quote: "予算は\n1億円".into(), before: "。来年も".into(), after: "。".into() };
+    assert_eq!(store.add_highlight(&first, "大事", &passage).unwrap(), "H1");
+    assert_eq!(store.add_highlight(&first, "注意", &passage).unwrap(), "H1");
+    assert!(store.add_highlight(&first, "怪しい", &passage).is_err());
+    let note = "一行目\n## 見出し\n> 引用\n- 種類: 大事";
+    store.update_highlight("D001", "H1", &HighlightPatch { note: Some(note.into()), ..Default::default() }).unwrap();
+
+    assert!(store.propose_highlights("D001", "注意", &[point("無い文")]).unwrap_err().contains("無い文"));
+    assert_eq!(store.propose_highlights("D001", "注意", &[point("予算は 2億円"), point("予算は2億円")]).unwrap(), ["H2"]);
+    let all = store.snapshot().unwrap().highlights;
+    assert_eq!((all[0].kind.as_str(), all[0].quote.as_str(), all[0].candidate), ("注意", "予算は 1億円", false));
+    assert_eq!(all[0].note, note.replace("## ", "### ").replace("####", "###"));
+    assert_eq!((all[1].by.as_str(), all[1].candidate, all[1].after.as_str()), ("Claude", true, "。"));
+    store.update_highlight("D001", "H2", &HighlightPatch { keep: Some(true), ..Default::default() }).unwrap();
+    store.remove_highlight("D001", "H1").unwrap();
+    let left = store.snapshot().unwrap().highlights;
+    assert_eq!(left.iter().map(|h| (h.id.as_str(), h.candidate)).collect::<Vec<_>>(), [("H2", false)]);
+
+    let (_, text, next) = store.read_original("D001", 0).unwrap();
+    assert_eq!((text.as_str(), next), ("予算は2億円。", None));
+    // 手で書き換えて読めなくなったファイルは、上書きして消さない
+    let path = store.root().join("highlights/D001.md");
+    fs::write(&path, fs::read_to_string(&path).unwrap() + "\n## H9\n\n書きかけ\n").unwrap();
+    assert!(store.remove_highlight("D001", "H2").is_err());
+}

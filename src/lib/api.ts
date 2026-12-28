@@ -25,8 +25,16 @@ export type Opinion = {
   topic: string; file: string; date: string; next_review: string; refs: string[]
   view: string; reason: string; doubt: string; change: string
 }
+export type Mark = '大事' | '注意'
+export type Highlight = {
+  item: string; id: string; kind: Mark; by: '自分' | 'Claude'; candidate: boolean; date: string; url: string
+  capture: string; quote: string; note: string
+}
+/** 魚拓。残したときのページの写し */
+export type Capture = { item: string; path: string; date: string; url: string }
 export type Snapshot = {
-  root: string; topics: Topic[]; items: Item[]; sources: Source[]; opinions: Opinion[]; problems: string[]
+  root: string; topics: Topic[]; items: Item[]; sources: Source[]; opinions: Opinion[]
+  highlights: Highlight[]; captures: Capture[]; problems: string[]
 }
 export type Query = { text: string; topic?: string; kind?: string; reliability?: string; source?: string }
 export type Hit = { target: 'data' | 'topic' | 'source' | 'opinion'; id: string; file: string; title: string }
@@ -36,7 +44,7 @@ export type Requirement = { name: string; found: string | null; ok: boolean; hel
 export type AgentStart = { generation: number; cwd: string; mcp: { command: string; args: string[] } }
 export type NewItem = Pick<Item, 'topic' | 'kind' | 'reliability' | 'source' | 'title' | 'body' | 'date' | 'url'> & { note: string }
 export type NewSource = Pick<Source, 'name' | 'url' | 'provides' | 'reliability' | 'category'>
-export type NewTopic = Pick<Topic, 'title' | 'priority' | 'next' | 'reason'> & { slug: string }
+export type NewTopic = Pick<Topic, 'title' | 'priority' | 'next' | 'reason'>
 export type NewPosition = { topic: string; holder: string; stance: string; reason: string; refs: string[] }
 export type NewOpinion = Omit<Opinion, 'file' | 'date'>
 
@@ -62,6 +70,17 @@ export const api = {
   browserPlace: (bounds: Bounds | null) => invoke<void>('browser_place', { bounds }),
   browserStep: (action: 'back' | 'forward' | 'reload') => invoke<void>('browser_step', { action }),
   browserClose: () => invoke<void>('browser_close'),
+  /** 横に長いページを、枠に収まるように縮める */
+  browserFit: () => invoke<void>('browser_fit'),
+  /** ページに印を描き、見つからなかったハイライトの番号を受け取る */
+  browserPaint: (item: string) => invoke<string[]>('browser_paint', { item }),
+  browserReveal: (id: string) => invoke<void>('browser_reveal', { id }),
+  captureSave: (item: string) => invoke<Capture>('capture_save', { item }),
+  captureOpen: (path: string) => invoke<void>('capture_open', { path }),
+  addHighlight: (item: string, kind: Mark) => invoke<string>('add_highlight', { item, kind }),
+  updateHighlight: (item: string, id: string, patch: { kind?: Mark; keep?: boolean; note?: string }) =>
+    invoke<void>('update_highlight', { item, id, patch }),
+  removeHighlight: (item: string, id: string) => invoke<void>('remove_highlight', { item, id }),
   backupStatus: () => invoke<BackupStatus>('backup_status'),
   backupConnect: (repo: string) => invoke<void>('backup_connect', { repo }),
   backupSave: () => invoke<void>('backup_save'),

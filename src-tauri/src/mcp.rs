@@ -2,6 +2,7 @@
 //! アプリ自身を `optree --mcp <データフォルダ> <画面への連絡用フォルダ>` で起動して使う。
 
 use crate::index::{Index, Query};
+use crate::marks::{MARKS, Point};
 use crate::store::{Result, Store};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -48,6 +49,15 @@ fn tools() -> Vec<Value> {
         tool("show", "利用者の画面を切り替える。originalは、データの原本のページをアプリ内のブラウザで開く", true,
             json!({ "view": choice(&["home", "topic", "data", "sources", "opinion", "original"]),
                     "id": text("topicとopinionはT001など、dataとoriginalはD001など") }), &["view"]),
+        tool("read_original", "原本の本文を、最後に残した魚拓から読む。長いページは分けて返すので、next が無くなるまで offset を変えて読む", true,
+            json!({ "id": text("D001 など"), "offset": { "type": "integer", "minimum": 0 } }), &["id"]),
+        tool("add_highlights", "原本の文に、ハイライトの候補を付ける。残すか消すかは利用者が画面で決める", false,
+            json!({ "id": text("D001 など"), "kind": choice(&MARKS),
+                    "points": { "type": "array", "minItems": 1, "maxItems": 20, "items": {
+                        "type": "object", "required": ["quote", "note"], "additionalProperties": false,
+                        "properties": { "quote": text("read_original で読んだ文を、一字も変えずに写したもの。1文か2文"),
+                                        "note": text("なぜ気をつけるのか、何を確かめるとよいか(短く)") } } } }),
+            &["id", "kind", "points"]),
         tool("add_data", "データを1件追加する。原本で確かめた内容だけを書く", false,
             json!({ "topic": text("T001 など"), "kind": kinds, "reliability": levels, "source": text("S01 など"),
                     "title": text("題名"), "body": text("内容(md)"), "date": text("発表や出来事の日"),
@@ -60,8 +70,8 @@ fn tools() -> Vec<Value> {
                     "reliability": levels, "category": text("分類。既にあるものを優先する") }),
             &["name", "url", "provides", "reliability", "category"]),
         tool("add_topic", "トピックを追加する", false,
-            json!({ "title": text("題名"), "slug": text("フォルダ名。英小文字とハイフン"), "priority": choice(&["高", "中", "低"]),
-                    "next": text("次の動き"), "reason": text("利用者に関わる理由") }), &["title", "slug", "priority"]),
+            json!({ "title": text("題名"), "slug": text("フォルダ名に添える英語。英小文字とハイフン。無くてもよい"), "priority": choice(&["高", "中", "低"]),
+                    "next": text("次の動き"), "reason": text("利用者に関わる理由") }), &["title", "priority"]),
         tool("add_position", "トピックに、ある人や団体の立場を追加する。本人や団体の発表で確かめたものだけを書く", false,
             json!({ "topic": text("T001 など"), "holder": text("立場を取る人や団体"), "stance": text("考え方(短く)"),
                     "reason": text("主な理由"), "refs": ids("根拠のデータの番号") }), &["topic", "holder", "stance", "refs"]),
@@ -115,8 +125,20 @@ impl Server {
             }
             "get_data" => {
                 let id = field(&arguments, "id")?;
-                let item = store.snapshot()?.items.into_iter().find(|i| i.id == id);
-                json!(item.ok_or(format!("データ {id} がありません"))?)
+                let snapshot = store.snapshot()?;
+                let item = snapshot.items.iter().find(|i| i.id == id).ok_or(format!("データ {id} がありません"))?;
+                let highlights: Vec<_> = snapshot.highlights.iter().filter(|h| h.item == id).collect();
+                json!({ "data": item, "highlights": highlights })
+            }
+            "read_original" => {
+                let offset = arguments["offset"].as_u64().unwrap_or(0) as usize;
+                let (capture, body, next) = store.read_original(&field(&arguments, "id")?, offset)?;
+                json!({ "url": capture.url, "captured": capture.date, "text": body, "next": next })
+            }
+            "add_highlights" => {
+                let points: Vec<Point> = parse(arguments["points"].clone())?;
+                let ids = store.propose_highlights(&field(&arguments, "id")?, &field(&arguments, "kind")?, &points)?;
+                json!({ "added": ids })
             }
             "list_sources" => json!(store.snapshot()?.sources),
             "show" => {

@@ -1,6 +1,7 @@
 //! データフォルダ(mdと画像)を読み書きする中核。
 //! 画面の操作もチャットからの操作(MCP)も、必ずここを通る。
 
+use crate::marks::{Capture, Highlight};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
@@ -19,7 +20,7 @@ const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 const NOT_CAPTURED: &str = "未取得";
 
 static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[DS]\d{2,}\b").unwrap());
-static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\(([^)]*)\)").unwrap());
+pub(crate) static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\(([^)]*)\)").unwrap());
 static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\*\*[^*]*\*\*|[((].*?[))]").unwrap());
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -103,6 +104,8 @@ pub struct Snapshot {
     pub items: Vec<Item>,
     pub sources: Vec<Source>,
     pub opinions: Vec<Opinion>,
+    pub highlights: Vec<Highlight>,
+    pub captures: Vec<Capture>,
     /// 読めなかったファイル。黙って隠さず画面に出す
     pub problems: Vec<String>,
 }
@@ -143,6 +146,8 @@ pub struct NewSource {
 #[derive(Debug, Clone, Deserialize)]
 pub struct NewTopic {
     pub title: String,
+    /// フォルダ名に添える英字。空なら番号だけのフォルダにする
+    #[serde(default)]
     pub slug: String,
     pub priority: String,
     #[serde(default)]
@@ -190,13 +195,13 @@ fn io<T>(result: std::io::Result<T>, path: &Path) -> Result<T> {
     result.map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn read(path: &Path) -> Result<String> {
+pub(crate) fn read(path: &Path) -> Result<String> {
     // Windowsのgitなどで改行がCRLFになっていても同じに扱う
     Ok(io(fs::read_to_string(path), path)?.replace("\r\n", "\n"))
 }
 
 /// 途中で落ちても元のファイルが壊れないよう、別名で書いてから置き換える
-fn write(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let temp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
     io(fs::write(&temp, text), &temp)?;
@@ -236,15 +241,15 @@ fn cell(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").replace('|', "\\|")
 }
 
-struct Table {
+pub(crate) struct Table {
     heading: String,
     header: Vec<String>,
-    rows: Vec<Vec<String>>,
+    pub(crate) rows: Vec<Vec<String>>,
     /// 最後の行の次の行番号。ここに行を足す
     end: usize,
 }
 
-fn tables(text: &str) -> Vec<Table> {
+pub(crate) fn tables(text: &str) -> Vec<Table> {
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
     let mut heading = String::new();
@@ -334,25 +339,25 @@ fn set_field(text: &str, key: &str, value: Option<&str>) -> Result<String> {
     Ok(format!("---\n{}{}", lines.join("\n"), &rest[end..]))
 }
 
-fn one_of(value: &str, allowed: &[&str], label: &str) -> Result<()> {
+pub(crate) fn one_of(value: &str, allowed: &[&str], label: &str) -> Result<()> {
     if allowed.contains(&value) {
         return Ok(());
     }
     Err(format!("{label}は {} のどれかにしてください(「{value}」)", allowed.join("、")))
 }
 
-fn required(value: &str, label: &str) -> Result<()> {
+pub(crate) fn required(value: &str, label: &str) -> Result<()> {
     if value.trim().is_empty() { Err(format!("{label}を入れてください")) } else { Ok(()) }
 }
 
-fn web_url(value: &str) -> Result<()> {
+pub(crate) fn web_url(value: &str) -> Result<()> {
     match url::Url::parse(value) {
         Ok(u) if matches!(u.scheme(), "http" | "https") => Ok(()),
         _ => Err(format!("URLは http か https で始めてください(「{value}」)")),
     }
 }
 
-fn is_id(id: &str, prefix: char) -> bool {
+pub(crate) fn is_id(id: &str, prefix: char) -> bool {
     id.strip_prefix(prefix).is_some_and(|n| n.len() >= 2 && n.chars().all(|c| c.is_ascii_digit()))
 }
 
@@ -399,7 +404,7 @@ impl Store {
     }
 
     /// アプリとMCPサーバーは別プロセスなので、書き込みはファイルのロックで順番にする
-    fn lock(&self) -> Result<File> {
+    pub(crate) fn lock(&self) -> Result<File> {
         let mut hasher = DefaultHasher::new();
         self.root.hash(&mut hasher);
         let path = std::env::temp_dir().join(format!("optree-{:016x}.lock", hasher.finish()));
@@ -445,12 +450,15 @@ impl Store {
         let items = self.items(&mut problems)?;
         let topics = self.topics(&mut problems)?;
         let opinions = self.opinions(&mut problems)?;
+        let highlights = self.highlights(&mut problems);
         Ok(Snapshot {
             root: self.root.to_string_lossy().into_owned(),
             topics,
             items,
             sources: self.sources()?,
             opinions,
+            highlights,
+            captures: self.captures(),
             problems,
         })
     }
@@ -655,7 +663,7 @@ impl Store {
         Ok(id)
     }
 
-    fn append_row(&self, relative: &str, pick: impl Fn(&Table) -> bool, row: &str) -> Result<()> {
+    pub(crate) fn append_row(&self, relative: &str, pick: impl Fn(&Table) -> bool, row: &str) -> Result<()> {
         let path = self.root.join(relative);
         let text = read(&path)?;
         let table = tables(&text).into_iter().rfind(|t| pick(t)).ok_or(format!("{relative} に表がありません"))?;
@@ -798,8 +806,7 @@ impl Store {
     pub fn add_topic(&self, new: &NewTopic) -> Result<String> {
         required(&new.title, "題名")?;
         one_of(&new.priority, &PRIORITIES, "優先度")?;
-        let slug_ok = !new.slug.is_empty()
-            && !new.slug.starts_with('-')
+        let slug_ok = !new.slug.starts_with('-')
             && new.slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         if !slug_ok {
             return Err("フォルダ名は英小文字、数字、ハイフンで書いてください".into());
@@ -812,7 +819,7 @@ impl Store {
         let id = next_id('T', 3, names.iter().map(String::as_str));
         let title = cell(&new.title);
         let next = if new.next.trim().is_empty() { "未調査".into() } else { cell(&new.next) };
-        let folder = format!("{id}-{}", new.slug);
+        let folder = if new.slug.is_empty() { id.clone() } else { format!("{id}-{}", new.slug) };
         io(fs::create_dir(dir.join(&folder)), &dir)?;
         write(
             &dir.join(&folder).join("README.md"),

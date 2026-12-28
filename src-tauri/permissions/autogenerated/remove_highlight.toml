@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-highlight"
+description = "Enables the remove_highlight command without any pre-configured scope."
+commands.allow = ["remove_highlight"]
+
+[[permission]]
+identifier = "deny-remove-highlight"
+description = "Denies the remove_highlight command without any pre-configured scope."
+commands.deny = ["remove_highlight"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-paint"
+description = "Enables the browser_paint command without any pre-configured scope."
+commands.allow = ["browser_paint"]
+
+[[permission]]
+identifier = "deny-browser-paint"
+description = "Denies the browser_paint command without any pre-configured scope."
+commands.deny = ["browser_paint"]

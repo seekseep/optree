@@ -2,12 +2,14 @@ pub mod agent;
 pub mod backup;
 pub mod browser;
 pub mod index;
+pub mod marks;
 pub mod mcp;
 pub mod store;
 pub mod tools;
 
 use agent::{Agent, Event};
 use index::{Hit, Index, Query};
+use marks::{Capture, HighlightPatch};
 use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -224,6 +226,46 @@ fn browser_close(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command(async)]
+fn browser_fit(app: AppHandle) -> Result<()> {
+    browser::fit(&app)
+}
+
+#[tauri::command(async)]
+fn browser_paint(app: AppHandle, state: State<App>, item: String) -> Result<Vec<String>> {
+    browser::paint(&app, &state.store()?, &item)
+}
+
+#[tauri::command(async)]
+fn browser_reveal(app: AppHandle, id: String) -> Result<()> {
+    browser::reveal(&app, &id)
+}
+
+#[tauri::command(async)]
+fn capture_save(app: AppHandle, state: State<App>, item: String) -> Result<Capture> {
+    browser::capture(&app, &state.store()?, &item)
+}
+
+#[tauri::command(async)]
+fn capture_open(app: AppHandle, state: State<App>, path: String) -> Result<()> {
+    browser::open_capture(&app, &state.store()?, &path)
+}
+
+#[tauri::command(async)]
+fn add_highlight(app: AppHandle, state: State<App>, item: String, kind: String) -> Result<String> {
+    browser::highlight(&app, &state.store()?, &item, &kind)
+}
+
+#[tauri::command(async)]
+fn update_highlight(state: State<App>, item: String, id: String, patch: HighlightPatch) -> Result<()> {
+    state.store()?.update_highlight(&item, &id, &patch)
+}
+
+#[tauri::command(async)]
+fn remove_highlight(state: State<App>, item: String, id: String) -> Result<()> {
+    state.store()?.remove_highlight(&item, &id)
+}
+
+#[tauri::command(async)]
 fn backup_status(state: State<App>) -> Result<backup::Status> {
     backup::status(state.store()?.root())
 }
@@ -298,6 +340,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(App::default())
+        .register_uri_scheme_protocol(browser::CAPTURE_SCHEME, |context, request| {
+            browser::serve_capture(context.app_handle().state::<App>().store(), request.uri().path())
+        })
         .setup(|app| {
             let bridge = bridge_dir(app.handle())?;
             let (handle, file) = (app.handle().clone(), bridge.join(mcp::UI_FILE));
@@ -314,7 +359,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_last, open_folder, create_folder, restore_folder, refresh, search, read_doc, write_doc, add_item,
             update_item, attach_image, add_source, add_topic, add_position, add_opinion, browser_open, browser_place,
-            browser_step, browser_close, backup_status, backup_connect, backup_save, agent_requirements, agent_start,
+            browser_step, browser_close, browser_fit, browser_paint, browser_reveal, capture_save, capture_open,
+            add_highlight, update_highlight, remove_highlight, backup_status, backup_connect, backup_save, agent_requirements, agent_start,
             agent_send, agent_stop
         ])
         .build(tauri::generate_context!())

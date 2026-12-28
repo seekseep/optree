@@ -5,6 +5,8 @@ optree が読み書きするフォルダ。mdファイルと画像が正本で�
 - [sources](sources/README.md): 情報源になり得るものの一覧
 - [data](data/README.md): 情報源から集めた具体的なデータ。1件1ファイル
 - [topics](topics/README.md): トピックごとの立場と根拠
+- highlights: 原本に付けたハイライトとメモ。データ1件につき1ファイル
+- snapshots: 原本の魚拓。ハイライトを付けると自動で残る
 - [screenshots](screenshots/README.md): 元のページの画像
 
 ## 信頼度

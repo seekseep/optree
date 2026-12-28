@@ -3,6 +3,7 @@ import { CheckIcon, EyeIcon, PlusIcon, SearchIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { AddItem } from '@/components/forms'
+import { Quote } from '@/components/highlights'
 import { Markdown } from '@/components/markdown'
 import { Choice, Page, Reliability } from '@/components/parts'
 import { Badge } from '@/components/ui/badge'
@@ -57,6 +58,7 @@ export function ItemFacts({ item }: { item: Item }) {
 
 function Detail({ item }: { item: Item }) {
   const { snapshot, go, reload } = useUi()
+  const highlights = snapshot.highlights.filter((h) => h.item === item.id && !h.candidate)
   const update = async (patch: { kind?: string; reliability?: string }) => {
     try {
       await api.updateItem(item.id, patch)
@@ -80,6 +82,14 @@ function Detail({ item }: { item: Item }) {
       </div>
       <div className="mt-5"><ItemFacts item={item} /></div>
       <Markdown text={item.body} className="mt-6" />
+      {highlights.length > 0 && (
+        <section className="mt-6">
+          <h3 className="font-semibold">ハイライト</h3>
+          <ul className="mt-2 grid gap-3">
+            {highlights.map((h) => <li key={h.id}><Quote highlight={h} /></li>)}
+          </ul>
+        </section>
+      )}
       {item.screenshot && (
         <figure className="mt-6">
           <img className="max-h-[32rem] rounded-lg border object-contain object-left-top" alt={`${item.title} の画面`} src={convertFileSrc(`${snapshot.root}/${item.screenshot}`)} />

@@ -3,12 +3,13 @@ import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from 'rea
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { Chat, Entry, Permission } from '@/lib/chat'
+import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { Markdown } from './markdown'
 
 const TOOL_NAMES: Record<string, string> = {
   search: 'データを検索', get_topic: 'トピックを読む', list_topics: 'トピックの一覧を読む', get_data: 'データを読む',
-  list_sources: '情報源の一覧を読む', show: '画面を切り替え', add_data: 'データを加える', update_data: 'データを直す',
+  list_sources: '情報源の一覧を読む', show: '画面を切り替え', read_original: '原本を読む', add_highlights: '注意点の候補を付ける', add_data: 'データを加える', update_data: 'データを直す',
   add_source: '情報源を加える', add_topic: 'トピックを加える', add_position: '立場を加える', save_opinion: '自分の意見を保存する',
 }
 const FIELD_NAMES: Record<string, string> = {
@@ -23,7 +24,17 @@ const OPTION_NAMES: Record<string, string> = {
 
 const label = (tool: string, title: string) => TOOL_NAMES[tool.replace(/^mcp__optree__/, '')] ?? title
 
+const show = (value: unknown) => {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && value.every((v) => typeof v === 'string')) return value.join('、')
+  return JSON.stringify(value, null, 1)
+}
+
 function Inputs({ input }: { input: unknown }) {
+  const { snapshot } = useUi()
+  // 番号だけでは確かめられないので、名前を添える
+  const name = (value: unknown) =>
+    snapshot.topics.find((t) => t.id === value)?.title ?? snapshot.sources.find((s) => s.id === value)?.name ?? snapshot.items.find((i) => i.id === value)?.title
   if (!input || typeof input !== 'object') return null
   const rows = Object.entries(input).filter(([, v]) => v !== '' && v != null)
   return (
@@ -31,7 +42,7 @@ function Inputs({ input }: { input: unknown }) {
       {rows.map(([key, value]) => (
         <div key={key}>
           <dt className="text-muted-foreground text-xs">{FIELD_NAMES[key] ?? key}</dt>
-          <dd className="break-words whitespace-pre-wrap">{typeof value === 'string' ? value : Array.isArray(value) ? value.join('、') : JSON.stringify(value)}</dd>
+          <dd className="wrap-anywhere whitespace-pre-wrap">{show(value)}{name(value) && ` ${name(value)}`}</dd>
         </div>
       ))}
     </dl>
@@ -56,7 +67,7 @@ function Ask({ permission }: { permission: Permission }) {
 
 function Line({ entry }: { entry: Entry }) {
   switch (entry.type) {
-    case 'user': return <div className="bg-muted ml-8 rounded-lg px-3 py-2 whitespace-pre-wrap">{entry.text}</div>
+    case 'user': return <div className="bg-muted ml-8 rounded-lg px-3 py-2 whitespace-pre-wrap wrap-anywhere">{entry.text}</div>
     case 'agent': return <Markdown text={entry.text} />
     case 'notice': return <p className="text-muted-foreground">{entry.text}</p>
     case 'thought': return (

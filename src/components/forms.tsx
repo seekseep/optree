@@ -12,8 +12,12 @@ const options = (values: readonly string[]) => values.map((v) => ({ value: v, la
 const levels = RELIABILITIES.map((r) => ({ value: r, label: `${r}: ${RELIABILITY_HELP[r]}` }))
 export const splitRefs = (text: string) => [...new Set(text.toUpperCase().match(/D\d{2,}/g) ?? [])]
 
-function FormDialog({ title, lead, trigger, submit, children }: {
+function FormDialog({ title, lead, trigger, submit, action = '追加する', other, children }: {
   title: string; lead?: string; trigger: ReactNode; submit: () => Promise<void>; children: ReactNode
+  /** 主なボタンの言葉 */
+  action?: string
+  /** 主なボタンの隣に置く、別のやり方への切り替え */
+  other?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -41,7 +45,7 @@ function FormDialog({ title, lead, trigger, submit, children }: {
             <DialogDescription>{lead}</DialogDescription>
           </DialogHeader>
           {children}
-          <DialogFooter><Button type="submit" disabled={busy}>追加する</Button></DialogFooter>
+          <DialogFooter>{other}<Button type="submit" disabled={busy}>{action}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -49,21 +53,41 @@ function FormDialog({ title, lead, trigger, submit, children }: {
 }
 
 export function AddItem({ topic, trigger }: { topic?: string; trigger: ReactNode }) {
-  const { snapshot, go } = useUi()
+  const { snapshot, go, send } = useUi()
+  const [manual, setManual] = useState(false)
   const empty = { topic: topic ?? '', kind: '事実', reliability: 'A', source: '', title: '', body: '', date: '', url: '', note: '' }
   const [form, setForm] = useState(empty)
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
+  const topics = (
+    <Field label="トピック"><Choice label="トピックを選ぶ" value={form.topic} onChange={(v) => set({ topic: v ?? '' })}
+      options={snapshot.topics.map((t) => ({ value: t.id, label: `${t.id} ${t.title}` }))} /></Field>
+  )
+  const request = async () => {
+    if (!form.topic) throw new Error('トピックを選んでください')
+    send(`${form.url} を読んで、${form.topic} のデータとして記録してください。${form.note && `\n知りたいこと: ${form.note}`}`)
+    setForm(empty)
+  }
   const submit = async () => {
     const id = await api.addItem(form)
     setForm(empty)
     toast.success(`${id} を追加しました`)
     go({ name: 'data', id })
   }
+  if (!manual) {
+    return (
+      <FormDialog title="データを加える" lead="Claudeがページを読んで下書きを作ります。内容を確かめて許可すると、記録に入ります。" trigger={trigger}
+        submit={request} action="Claudeに頼む" other={<Button type="button" variant="ghost" onClick={() => setManual(true)}>自分で書く</Button>}>
+        {topics}
+        <Field label="ページのURL"><Input required type="url" pattern="https?://.*" autoFocus value={form.url} placeholder="https://" onChange={(e) => set({ url: e.target.value })} /></Field>
+        <Field label="知りたいこと" hint="空のままなら、ページの要点を記録します"><Input value={form.note} onChange={(e) => set({ note: e.target.value })} /></Field>
+      </FormDialog>
+    )
+  }
   return (
-    <FormDialog title="データを加える" lead="原本で確かめた内容を1件ずつ書きます。" trigger={trigger} submit={submit}>
+    <FormDialog title="データを加える" lead="原本で確かめた内容を1件ずつ書きます。" trigger={trigger} submit={submit}
+      other={<Button type="button" variant="ghost" onClick={() => setManual(false)}>Claudeに頼む</Button>}>
       <div className="grid grid-cols-2 gap-4">
-        <Field label="トピック"><Choice label="トピックを選ぶ" value={form.topic} onChange={(v) => set({ topic: v ?? '' })}
-          options={snapshot.topics.map((t) => ({ value: t.id, label: `${t.id} ${t.title}` }))} /></Field>
+        {topics}
         <Field label="情報源"><Choice label="情報源を選ぶ" value={form.source} onChange={(v) => set({ source: v ?? '' })}
           options={snapshot.sources.map((s) => ({ value: s.id, label: `${s.id} ${s.name}` }))} /></Field>
         <Field label="種類"><Choice label="種類" value={form.kind} onChange={(v) => set({ kind: v ?? '' })} options={options(KINDS)} /></Field>
@@ -82,7 +106,7 @@ export function AddItem({ topic, trigger }: { topic?: string; trigger: ReactNode
 
 export function AddTopic({ trigger }: { trigger: ReactNode }) {
   const { go } = useUi()
-  const empty = { title: '', slug: '', priority: '中', next: '', reason: '' }
+  const empty = { title: '', priority: '中', next: '', reason: '' }
   const [form, setForm] = useState(empty)
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
   const submit = async () => {
@@ -94,12 +118,10 @@ export function AddTopic({ trigger }: { trigger: ReactNode }) {
     <FormDialog title="トピックを加える" lead="知りたいことを1つ決めます。" trigger={trigger} submit={submit}>
       <Field label="題名"><Input required value={form.title} onChange={(e) => set({ title: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-4">
-        <Field label="フォルダ名" hint="英小文字、数字、ハイフン">
-          <Input required pattern="[a-z0-9][a-z0-9\-]*" value={form.slug} onChange={(e) => set({ slug: e.target.value })} /></Field>
+        <Field label="次の動き"><Input value={form.next} placeholder="例: 2027年の通常国会" onChange={(e) => set({ next: e.target.value })} /></Field>
         <Field label="優先度"><Choice label="優先度" value={form.priority} onChange={(v) => set({ priority: v ?? '' })} options={options(['高', '中', '低'])} /></Field>
       </div>
       <Field label="自分に関わる理由"><Input value={form.reason} onChange={(e) => set({ reason: e.target.value })} /></Field>
-      <Field label="次の動き"><Input value={form.next} placeholder="例: 2027年の通常国会" onChange={(e) => set({ next: e.target.value })} /></Field>
     </FormDialog>
   )
 }

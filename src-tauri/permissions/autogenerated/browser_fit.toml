@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-fit"
+description = "Enables the browser_fit command without any pre-configured scope."
+commands.allow = ["browser_fit"]
+
+[[permission]]
+identifier = "deny-browser-fit"
+description = "Denies the browser_fit command without any pre-configured scope."
+commands.deny = ["browser_fit"]

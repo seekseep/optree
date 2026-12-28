@@ -16,6 +16,8 @@ export type Ui = {
   reload: () => Promise<void>
   /** チャットの入力欄に文を入れる。送るかどうかは利用者が決める */
   ask: (text: string) => void
+  /** 押したボタンが依頼そのものなので、すぐに送る。Claudeが答えている間は入力欄に入れる */
+  send: (text: string) => void
 }
 
 export const UiContext = createContext<Ui | null>(null)

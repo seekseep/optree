@@ -82,7 +82,14 @@ export function App() {
     return () => stops.forEach((s) => void s.then((stop) => stop()))
   }, [reload])
 
-  const ui = useMemo<Ui | null>(() => snapshot && { snapshot, view, go: setView, reload, ask: setDraft }, [snapshot, view, reload])
+  const send = useCallback((text: string) => {
+    const { phase } = chat.getState()
+    if (phase === 'idle' || phase === 'ready') return void chat.send(text)
+    setDraft(text)
+    toast('Claudeが答え終わったら、入力欄の文を送ってください')
+  }, [])
+
+  const ui = useMemo<Ui | null>(() => snapshot && { snapshot, view, go: setView, reload, ask: setDraft, send }, [snapshot, view, reload, send])
   if (!ready) return null
   if (!ui || !snapshot) return <><Welcome error={error} onOpen={open} /><Toaster /></>
 
@@ -101,7 +108,8 @@ export function App() {
     <UiContext value={ui}>
       <TooltipProvider delayDuration={300}>
         <ResizablePanelGroup orientation="horizontal">
-          <ResizablePanel id="nav" defaultSize="15rem" minSize="11rem" maxSize="22rem">
+          {/* 原本を見ている間は、ページを広く見せるためにメニューを隠す */}
+          {!original && <><ResizablePanel id="nav" defaultSize="15rem" minSize="11rem" maxSize="22rem">
             <nav aria-label="メニュー" className="bg-sidebar flex h-full flex-col">
               <div className="flex h-12 items-center px-4 text-base font-semibold tracking-tight">optree</div>
               <div className="grid gap-0.5 px-2">
@@ -123,7 +131,7 @@ export function App() {
               </div>
             </nav>
           </ResizablePanel>
-          <ResizableHandle />
+          <ResizableHandle /></>}
           <ResizablePanel id="main" minSize="30rem"><main className="h-full">{content}</main></ResizablePanel>
           <ResizableHandle />
           <ResizablePanel id="chat" defaultSize="23rem" minSize="17rem" maxSize="40rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} /></ResizablePanel>
