@@ -5,13 +5,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { RELIABILITY_HELP, type Node } from '@/lib/api'
 import { countOf, nameOf, WHOLE, type Graph } from '@/lib/graph'
+import { cn } from '@/lib/utils'
 import { useUi } from '@/lib/ui'
 
 const ICONS = { トピック: SproutIcon, 争点: SplitIcon, 情報: FileTextIcon, 情報源: LibraryIcon, 立場: UsersIcon, 自分の意見: PencilLineIcon }
 
 export function KindIcon({ node, className = 'size-4' }: { node: Node; className?: string }) {
   const Icon = node.fields.type === 'まとめ' ? NotebookTextIcon : ICONS[node.kind]
-  return <Icon className={`text-muted-foreground shrink-0 ${className}`} aria-hidden />
+  return <Icon className={cn('text-muted-foreground shrink-0', className)} aria-hidden />
 }
 
 /** 題名の下に添える、短い手がかり */

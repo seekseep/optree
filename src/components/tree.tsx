@@ -4,7 +4,6 @@ import type { Node, Snapshot } from '@/lib/api'
 import { countOf, nameOf, type Graph } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
-import { Logo } from './logo'
 import { hint, KindIcon } from './parts'
 
 /** 木の枝1本。ノードか、同じ仲間をまとめた束 */
@@ -54,34 +53,38 @@ function stances(graph: Graph, node: Node, above: Set<string>): Branch[] {
   })
 }
 
-/** 全体のツリー。情報源はライブラリに並べるので、ここには出さない */
+/** 全体のツリー。トピックがそれぞれの木の根元になる。情報源はライブラリに並べるので、ここには出さない */
 function whole(graph: Graph): Branch[] {
   const none = new Set<string>()
   const loose = graph.nodes.filter((n) => n.kind === '情報' && !graph.from(n.id).length)
+  const roots = graph.roots()
   return [
-    ...graph.roots().map((n) => branch(graph, n, none)),
+    ...roots.map((n) => branch(graph, n, none, roots.length === 1)),
     ...bundle('どこにもつながっていない情報', loose.map((n) => branch(graph, n, none)), 0).filter((b) => b.children.length),
   ]
 }
 
-function Limb({ limb }: { limb: Branch }) {
+function Limb({ limb, root }: { limb: Branch; root?: boolean }) {
   const { go } = useUi()
   const [open, setOpen] = useState(limb.open)
   const { node } = limb
   const more = limb.children.length > 0
+  const trunk = root && node?.kind === 'トピック'
+  const hover = trunk ? 'hover:bg-primary-foreground/10' : 'hover:bg-accent'
+  const quiet = trunk ? 'opacity-80' : 'text-muted-foreground'
   return (
     <li>
-      <div className={cn('bg-card flex w-60 shrink-0 items-stretch rounded-lg border', limb.unsure && 'border-dashed')}>
-        <button className={cn('hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left outline-none focus-visible:ring-2', more ? 'rounded-l-lg' : 'rounded-lg')}
+      <div className={cn('flex w-60 shrink-0 items-stretch rounded-lg border', trunk ? 'bg-primary text-primary-foreground border-primary' : 'bg-card', limb.unsure && 'border-dashed')}>
+        <button className={cn(hover, 'focus-visible:ring-ring/50 flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left outline-none focus-visible:ring-2', more ? 'rounded-l-lg' : 'rounded-lg')}
           onClick={() => (node ? go({ name: 'node', id: node.id }) : setOpen(!open))}>
-          {node && <KindIcon node={node} className="mt-0.5 size-4" />}
+          {node && <KindIcon node={node} className={cn('mt-0.5 size-4', trunk && 'text-primary-foreground')} />}
           <span className="min-w-0 flex-1">
             <span className="line-clamp-3 font-medium" title={limb.title}>{limb.title}</span>
-            {limb.note && <span className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">{limb.note}</span>}
+            {limb.note && <span className={cn(quiet, 'mt-0.5 line-clamp-2 text-xs')}>{limb.note}</span>}
           </span>
         </button>
         {more && (
-          <button className="hover:bg-accent focus-visible:ring-ring/50 text-muted-foreground flex w-8 shrink-0 items-center justify-center rounded-r-lg outline-none focus-visible:ring-2"
+          <button className={cn(hover, quiet, 'focus-visible:ring-ring/50 flex w-8 shrink-0 items-center justify-center rounded-r-lg outline-none focus-visible:ring-2')}
             aria-expanded={open} aria-label={`${limb.title}の先を${open ? 'たたむ' : '開く'}`} onClick={() => setOpen(!open)}>
             <ChevronRightIcon className={cn('size-4 transition-transform', open && 'rotate-90')} />
           </button>
@@ -93,8 +96,6 @@ function Limb({ limb }: { limb: Branch }) {
 }
 
 const Limbs = ({ limbs }: { limbs: Branch[] }) => <ul className="branches">{limbs.map((l) => <Limb key={l.key} limb={l} />)}</ul>
-
-const TRUNK = 'bg-primary text-primary-foreground w-52 shrink-0 rounded-xl px-4 py-3 text-left'
 
 /** 左の幹から枝が広がる木。並び順と色に優劣の意味は持たせない */
 export function Tree({ node }: { node?: Node }) {
@@ -108,9 +109,9 @@ export function Tree({ node }: { node?: Node }) {
   return (
     <div className="h-full overflow-auto">
       {!node && <Problems snapshot={snapshot} />}
-      <div className="tree flex w-max items-start p-6">
-        {node ? (
-          <button className={cn(TRUNK, 'hover:bg-primary/90 focus-visible:ring-ring/50 outline-none focus-visible:ring-2')} onClick={() => go({ name: 'node', id: node.id })}>
+      {node ? (
+        <div className="tree flex w-max items-start p-6">
+          <button className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring/50 w-52 shrink-0 rounded-xl px-4 py-3 text-left outline-none focus-visible:ring-2" onClick={() => go({ name: 'node', id: node.id })}>
             <span className="block font-medium">{nameOf(node)}</span>
             {now && (
               <span className="border-primary-foreground/30 mt-2 block border-t pt-2 text-xs leading-5">
@@ -119,13 +120,13 @@ export function Tree({ node }: { node?: Node }) {
               </span>
             )}
           </button>
-        ) : (
-          <div className={cn(TRUNK, 'flex items-center gap-2 font-medium')}><Logo className="size-6 shrink-0" />自分の意見の木</div>
-        )}
-        {limbs.length > 0
-          ? <Limbs limbs={limbs} />
-          : !node && <p className="text-muted-foreground max-w-xs pt-1.5 pl-6 leading-7">トピックはまだありません。チャットで話すと、ここに枝が増えていきます。</p>}
-      </div>
+          {limbs.length > 0 && <Limbs limbs={limbs} />}
+        </div>
+      ) : limbs.length > 0 ? (
+        <ul className="tree roots w-max space-y-3 p-6">{limbs.map((l) => <Limb key={l.key} limb={l} root />)}</ul>
+      ) : (
+        <p className="text-muted-foreground max-w-sm p-6 leading-7">トピックはまだありません。チャットで話すと、ここにトピックの木が増えていきます。</p>
+      )}
     </div>
   )
 }

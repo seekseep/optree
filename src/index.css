@@ -143,6 +143,7 @@
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
 
 /* 意見の木の枝 */
+.roots > li { @apply flex items-start; }
 .branches { @apply relative flex flex-col gap-3 pl-10; }
 .branches > li { @apply relative flex items-start; }
 /* 幹を上にそろえ、枝が多くても幹が見えるようにする */
