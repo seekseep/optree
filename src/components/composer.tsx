@@ -7,16 +7,19 @@ import { nameOf } from '@/lib/graph'
 import { UiContext } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { hint, KindIcon } from './parts'
+import { Places, usePlaces } from './places'
 
 /** カーソルの直前に書きかけの「@言葉」 */
 const WRITING = /[@@]([^\s@@]*)$/
 
 /** チャットの入力欄。いま話しているノードを「@題名」で示し、「@」を打つとほかのノードも選べる */
-export function Composer({ draft, setDraft, phase, about, onDetach, onSend, onStop }: {
+export function Composer({ draft, setDraft, phase, about, asksPlace, onDetach, onSend, onStop }: {
   draft: string
   setDraft: (text: string) => void
   phase: 'idle' | 'starting' | 'ready' | 'working'
   about: Node | null
+  /** 住民票のある場所を聞かれているか。市区町村の候補を出す */
+  asksPlace: boolean
   onDetach: () => void
   onSend: () => void
   onStop: () => void
@@ -27,6 +30,8 @@ export function Composer({ draft, setDraft, phase, about, onDetach, onSend, onSt
   const [at, setAt] = useState(0)
   const busy = phase === 'working' || phase === 'starting'
   const found = useMemo(() => (writing === null ? [] : (ui?.graph.named(writing) ?? [])), [ui?.graph, writing])
+
+  const places = usePlaces(asksPlace && !found.length ? draft : '', setDraft)
 
   const look = () => {
     const { value, selectionStart } = input.current!
@@ -51,6 +56,7 @@ export function Composer({ draft, setDraft, phase, about, onDetach, onSend, onSt
       else return
       return event.preventDefault()
     }
+    if (places.onKey(event)) return
     if (event.key !== 'Enter' || event.shiftKey) return
     event.preventDefault()
     if (!busy && draft.trim()) onSend()
@@ -69,6 +75,7 @@ export function Composer({ draft, setDraft, phase, about, onDetach, onSend, onSt
           ))}
         </ul>
       )}
+      <Places places={places} className="inset-x-3 bottom-full mb-1" />
       <div className="border-input focus-within:border-ring focus-within:ring-ring/50 dark:bg-input/30 rounded-md border shadow-xs transition-[color,box-shadow] focus-within:ring-[3px]">
         {about && (
           <div className="flex px-2 pt-2">
@@ -80,9 +87,9 @@ export function Composer({ draft, setDraft, phase, about, onDetach, onSend, onSt
         )}
         <div className="relative">
           <Textarea ref={input} aria-label="チャットに書く" placeholder={ui ? '聞きたいこと、したいことを書く' : '答えを書く'} rows={3}
-            aria-autocomplete="list" aria-controls={found.length ? 'mentions' : undefined} aria-activedescendant={found.length ? `mention-${found[at].id}` : undefined}
+            aria-autocomplete="list" aria-controls={found.length ? 'mentions' : places.aria['aria-controls']} aria-activedescendant={found.length ? `mention-${found[at].id}` : places.aria['aria-activedescendant']}
             className="max-h-60 resize-none border-0 bg-transparent pr-12 shadow-none focus-visible:ring-0 dark:bg-transparent"
-            value={draft} onChange={(e) => { setDraft(e.target.value); look() }} onKeyDown={onKeyDown} onClick={look} onBlur={() => setWriting(null)} />
+            value={draft} onChange={(e) => { setDraft(e.target.value); look() }} onKeyDown={onKeyDown} onClick={look} onBlur={() => { setWriting(null); places.close() }} />
           {phase === 'working'
             ? <Button size="icon-sm" className="absolute right-2 bottom-2" aria-label="止める" onClick={onStop}><SquareIcon /></Button>
             : <Button size="icon-sm" className="absolute right-2 bottom-2" aria-label="送る" disabled={busy || !draft.trim()} onClick={onSend}><ArrowUpIcon /></Button>}

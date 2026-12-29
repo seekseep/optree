@@ -7,6 +7,6 @@ optree が読み書きするフォルダ。mdファイルと画像が正本で�
 - snapshots: 原本のスナップショット。ハイライトを付けると自動で残る
 - screenshots: 元のページの画像
 - CLAUDE.md: Claudeへの好み。話し方や長さなど。チャットか設定の画面で直す
-- profile.md: 投票できる所や年齢など。トピックの候補を選ぶときだけ使う。GitHubには送らない
+- profile.md: 住民票のある場所や年齢など。トピックの候補を選ぶときだけ使う。GitHubには送らない
 - candidates.md: 集めたトピックの候補。GitHubには送らない
 - trash: 消したノード

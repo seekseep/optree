@@ -1,4 +1,4 @@
-import { CircleUserIcon, LibraryIcon, ListIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
+import { CircleUserIcon, LibraryIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
@@ -36,7 +36,7 @@ function Topics({ ui, start }: { ui: Ui; start: (view: View) => void }) {
     return (
       <li key={node.id}>
         <button className={item(active)} aria-current={active ? 'page' : undefined} onClick={() => start({ name: 'tree', id: node.id })}>
-          <SproutIcon className="text-muted-foreground size-4 shrink-0" /><span className="truncate" title={node.title}>{node.title}</span>
+          <span className="truncate" title={node.title}>{node.title}</span>
         </button>
       </li>
     )
@@ -79,19 +79,16 @@ export function Sidebar({ ui, start, text, setText }: {
             <button className={item(ui.view.name === 'library')} aria-current={ui.view.name === 'library' ? 'page' : undefined} onClick={() => start({ name: 'library' })}>
               <LibraryIcon className="text-muted-foreground size-4" />ライブラリ
             </button>
-            <button className={item(ui.view.name === 'profile')} aria-current={ui.view.name === 'profile' ? 'page' : undefined} onClick={() => start({ name: 'profile' })}>
-              <CircleUserIcon className="text-muted-foreground size-4" />プロフィール
+            <button className={item(ui.view.name === 'candidates')} aria-current={ui.view.name === 'candidates' ? 'page' : undefined} onClick={() => start({ name: 'candidates' })}>
+              <SproutIcon className="text-muted-foreground size-4" />トピック
             </button>
-            {ui.snapshot.candidates.length > 0 && (
-              <button className={item(ui.view.name === 'candidates')} aria-current={ui.view.name === 'candidates' ? 'page' : undefined} onClick={() => start({ name: 'candidates' })}>
-                <ListIcon className="text-muted-foreground size-4" />トピックの候補
-              </button>
-            )}
-            {ui.graph.topics().length > 0 && <h2 className="text-muted-foreground mt-4 px-2 pb-1 text-xs font-medium">トピック</h2>}
-            <ul><Topics ui={ui} start={start} /></ul>
+            <ul className="ml-4 border-l pl-1.5"><Topics ui={ui} start={start} /></ul>
           </>}
         </div>
         <div className="border-t p-2">
+          <button className={item(ui.view.name === 'profile')} aria-current={ui.view.name === 'profile' ? 'page' : undefined} onClick={() => start({ name: 'profile' })}>
+            <CircleUserIcon className="text-muted-foreground size-4" />プロフィール
+          </button>
           <button className={item(ui.view.name === 'settings')} aria-current={ui.view.name === 'settings' ? 'page' : undefined} onClick={() => start({ name: 'settings' })}>
             <SettingsIcon className="text-muted-foreground size-4" />設定
           </button>

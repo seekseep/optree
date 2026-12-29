@@ -10,7 +10,7 @@ export type View =
   /** 情報源の一覧 */
   | { name: 'library' }
   | { name: 'profile' }
-  /** トピックの候補 */
+  /** トピック。候補を見て選び、新たに探す */
   | { name: 'candidates' }
   | { name: 'settings' }
 

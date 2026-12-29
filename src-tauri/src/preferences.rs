@@ -13,7 +13,7 @@ const HEAD: &str = "# 自分の好み\n\noptreeの中のClaudeに、いつも守
 pub const PROFILE: &str = "profile.md";
 const PROFILE_HEAD: &str = "# プロフィール\n\nトピックの候補を選ぶためだけに使う。このファイルはGitHubのバックアップに送らない。\n\n";
 const PROFILE_ITEMS: [(&str, &str); 5] =
-    [("area", "投票できる所"), ("age", "年齢"), ("gender", "性別"), ("family", "家族構成"), ("work", "仕事")];
+    [("area", "住民票のある場所"), ("age", "年齢"), ("gender", "性別"), ("family", "家族構成"), ("work", "仕事")];
 
 #[derive(Debug, Default, Serialize)]
 pub struct Profile {

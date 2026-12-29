@@ -49,7 +49,7 @@ function titleOf(view: View, graph: Graph) {
   if (view.name === 'settings') return '設定'
   if (view.name === 'library') return 'ライブラリ'
   if (view.name === 'profile') return 'プロフィール'
-  if (view.name === 'candidates') return 'トピックの候補'
+  if (view.name === 'candidates') return 'トピック'
   const node = view.id ? graph.byId.get(view.id) : undefined
   if (!node) return 'ツリー'
   return view.name === 'tree' ? `${nameOf(node)}のツリー` : view.name === 'original' ? '原本' : nameOf(node)
@@ -69,8 +69,8 @@ export function App() {
   const view = shown.at(-1) ?? HOME
 
   const go = useCallback((next: View) => setStack((s) => push(s, next)), [])
-  /** メニューから開くときは、重ねた画面を片付ける。ツリー、ライブラリ、プロフィール、候補は、一番下の画面になる */
-  const start = useCallback((next: View) => setStack(['library', 'profile', 'candidates'].includes(next.name) ? [next] : push([HOME], next)), [])
+  /** メニューから開くときは、重ねた画面を片付ける。トピックのほかは、一番下の画面になる */
+  const start = useCallback((next: View) => setStack(['library', 'candidates', 'profile', 'settings'].includes(next.name) ? [next] : push([HOME], next)), [])
 
   const reload = useCallback(async () => {
     try {

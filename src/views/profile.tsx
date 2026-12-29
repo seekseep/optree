@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Page } from '@/components/parts'
+import { PlaceInput } from '@/components/places'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -8,7 +9,7 @@ import { api, PROFILE_ITEMS, type Profile } from '@/lib/api'
 import { useUi } from '@/lib/ui'
 
 const FIELDS: Record<(typeof PROFILE_ITEMS)[number], { label: string; use: string; example: string }> = {
-  area: { label: '投票できる所', use: '候補を集める場所。市区町村まで', example: '札幌市' },
+  area: { label: '住民票のある場所', use: 'トピックを集める場所。市区町村まで', example: '札幌市' },
   age: { label: '年齢', use: '年金、教育、医療など', example: '30代' },
   gender: { label: '性別', use: '対象が性別で分かれる制度', example: '' },
   family: { label: '家族構成', use: '子育て、介護、税の控除など', example: '夫婦と子ども1人' },
@@ -36,6 +37,9 @@ export function ProfileView({ onSaved }: { onSaved: () => void }) {
       toast.error(String(e))
     }
   }
+  const field = (key: (typeof PROFILE_ITEMS)[number]) => ({
+    id: `profile-${key}`, autoComplete: 'off', placeholder: FIELDS[key].example && `例: ${FIELDS[key].example}`, value: edit[key] ?? saved.items[key] ?? '',
+  })
   return (
     <Page title="プロフィール">
       <form className="max-w-xl px-6 pt-1 pb-6" onSubmit={save}>
@@ -46,8 +50,9 @@ export function ProfileView({ onSaved }: { onSaved: () => void }) {
           {PROFILE_ITEMS.map((key) => (
             <div key={key} className="grid gap-1.5">
               <Label htmlFor={`profile-${key}`}>{FIELDS[key].label}<span className="text-muted-foreground text-xs font-normal">{FIELDS[key].use}</span></Label>
-              <Input id={`profile-${key}`} autoComplete="off" placeholder={FIELDS[key].example && `例: ${FIELDS[key].example}`}
-                value={edit[key] ?? saved.items[key] ?? ''} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} />
+              {key === 'area'
+                ? <PlaceInput {...field(key)} onValue={(value) => setEdit({ ...edit, [key]: value })} />
+                : <Input {...field(key)} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} />}
             </div>
           ))}
         </div>

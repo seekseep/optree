@@ -40,10 +40,10 @@ impl Store {
             .collect())
     }
 
-    /// 前の候補と置き換える。日付が近い順に並べ、日付の無いものは後に置く。重要だと思う順にはしない
-    pub fn set_candidates(&self, items: &[Candidate]) -> Result<()> {
-        let mut items = items.to_vec();
-        for item in &items {
+    /// 前の候補に足す。同じ題名のものは新しい内容に直し、次の日付が過ぎたものは外す。replace なら前の候補を残さない。
+    /// 日付が近い順に並べ、日付の無いものは後に置く。重要だと思う順にはしない
+    pub fn add_candidates(&self, new: &[Candidate], replace: bool) -> Result<()> {
+        for item in new {
             required(&item.title, "題名")?;
             required(&item.decides, "何が決まるか")?;
             required(&item.place, "決める所")?;
@@ -52,15 +52,18 @@ impl Store {
                 return Err(format!("次の日付は 2026-01-31 の形で書いてください(「{}」)", item.date));
             }
         }
+        let _lock = self.lock()?;
+        let mut items = if replace { vec![] } else { self.candidates()? };
+        items.retain(|i| !new.iter().any(|n| one_line(&n.title) == i.title) && (i.date.is_empty() || i.date >= today()));
+        items.extend_from_slice(new);
         items.sort_by_key(|i| (i.date.is_empty(), i.date.clone()));
         let row = |cells: [&str; 9]| format!("| {} |\n", cells.map(|c| one_line(c).replace('|', "\\|")).join(" | "));
-        let mut text = format!("# トピックの候補\n\n{} に集めた。GitHubのバックアップには送らない。\n\n", today());
+        let mut text = format!("# トピックの候補\n\n{} に更新した。GitHubのバックアップには送らない。\n\n", today());
         text.push_str(&row(HEADER));
         text.push_str(&row(["---"; 9]));
         for i in &items {
             text.push_str(&row([&i.title, &i.decides, &i.place, &i.stage, &i.date, &i.reason, if i.picked { "はい" } else { "" }, &i.official, &i.url]));
         }
-        let _lock = self.lock()?;
         write(&self.root().join(FILE), &text)
     }
 }

@@ -61,12 +61,14 @@ fn tools() -> Vec<Value> {
                         "properties": { "quote": text("read_original で読んだ文を、一字も変えずに写したもの。1文か2文"),
                                         "note": text("なぜ気をつけるのか、何を確かめるとよいか(短く)") } } } }),
             &["id", "kind", "points"]),
-        tool("get_profile", "利用者のプロフィール(投票できる所、年齢など)を読む。トピックの候補を選ぶときだけ使う", true, json!({}), &[]),
+        tool("get_profile", "利用者のプロフィール(住民票のある場所、年齢など)を読む。トピックの候補を選ぶときだけ使う", true, json!({}), &[]),
         tool("save_profile", "利用者が答えたプロフィールを、このPCの profile.md に残す。渡した項目だけを書き換え、空にすると消す。賛否の推測には使わない", false,
-            json!({ "area": text("投票できる所。市区町村まで"), "age": text("年齢か年代"), "gender": text("性別。利用者の言葉のまま"),
+            json!({ "area": text("住民票のある場所。都道府県と市区町村まで"), "age": text("年齢か年代"), "gender": text("性別。利用者の言葉のまま"),
                     "family": text("家族構成"), "work": text("働き方") }), &[]),
-        tool("set_candidates", "集めたトピックの候補を、メインの画面に並べる。前の候補は置き換わる。次の日付が近い順に並ぶ", false,
-            json!({ "items": { "type": "array", "minItems": 1, "maxItems": 60, "items": {
+        tool("get_candidates", "いま並んでいるトピックの候補を読む。新たに探す前に見て、同じものを足さないようにする", true, json!({}), &[]),
+        tool("add_candidates", "集めたトピックの候補を、メインの画面の一覧に足す。前の候補は残り、同じ題名のものは新しい内容に直る。次の日付が近い順に並ぶ", false,
+            json!({ "replace": { "type": "boolean", "description": "前の候補をすべて消して置き換えるなら true。利用者がそう頼んだときだけ" },
+                    "items": { "type": "array", "minItems": 1, "maxItems": 60, "items": {
                 "type": "object", "required": ["title", "decides", "place", "url"], "additionalProperties": false,
                 "properties": { "title": text("普通の言葉に直した題名"), "official": text("役所や議会の元の題名"),
                                 "decides": text("何が決まるか(1行)"), "place": text("決める所。国、北海道、札幌市 など"),
@@ -194,8 +196,10 @@ impl Server {
                 json!(if text.trim().is_empty() { "まだ聞いていません".into() } else { text })
             }
             "save_profile" => json!(format!("残しました\n\n{}", store.set_profile(&parse::<BTreeMap<String, String>>(arguments)?)?)),
-            "set_candidates" => {
-                store.set_candidates(&parse::<Vec<Candidate>>(arguments["items"].clone())?)?;
+            "get_candidates" => json!(store.candidates()?),
+            "add_candidates" => {
+                let replace = arguments["replace"].as_bool().unwrap_or_default();
+                store.add_candidates(&parse::<Vec<Candidate>>(arguments["items"].clone())?, replace)?;
                 json!("候補を並べました。show で candidates を開いてください")
             }
             "add_topic" => self.add(TOPIC, &arguments, &["next"], vec![], "parent")?,

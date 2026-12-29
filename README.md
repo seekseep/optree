@@ -37,7 +37,7 @@ highlights/N001.md       原本に付けたハイライト。種類、選んだ�
 snapshots/N001/          スナップショット。残したときのページの写し(html)と本文(txt)
 screenshots/             原本の画像
 CLAUDE.md                Claudeへの好み。話し方や長さなど
-profile.md               投票できる所や年齢など。トピックの候補を選ぶときだけ使う
+profile.md               住民票のある場所や年齢など。トピックの候補を選ぶときだけ使う
 candidates.md            集めたトピックの候補
 trash/                   消したノード
 ```
@@ -65,6 +65,7 @@ src/lib/session.ts       Claudeに渡すルール、道具、設定
 src/lib/chat.ts          ACPのクライアント。会話の進み方と許可の扱い
 src/lib/guide.ts         optreeからの話しかけ。フォルダ選び、はじめての案内、続きの声かけ
 src/lib/graph.ts         ノードのつながりを引く
+src/data/cities.json     市区町村の名前と読み。[code4fukui/localgovjp](https://github.com/code4fukui/localgovjp)(CC0)から作った
 src-tauri/src/store.rs   mdファイルの読み書き。画面とClaudeの両方がここを通る
 src-tauri/src/preferences.rs 利用者の好み(データフォルダのCLAUDE.md)とプロフィール(profile.md)
 src-tauri/src/candidates.rs トピックの候補

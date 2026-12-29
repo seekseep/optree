@@ -367,7 +367,7 @@ fn keeps_profile_and_candidates_apart() {
     let items = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     store.set_profile(&items(&[("area", "見本市"), ("age", "30代")])).unwrap();
     let text = store.set_profile(&items(&[("age", ""), ("work", "会社\n勤め")])).unwrap();
-    assert!(text.ends_with("\n\n- 投票できる所: 見本市\n- 仕事: 会社 勤め\n"), "{text}");
+    assert!(text.ends_with("\n\n- 住民票のある場所: 見本市\n- 仕事: 会社 勤め\n"), "{text}");
     assert!(store.set_profile(&items(&[("party", "x")])).is_err());
     // 利用者が書き足した行は、項目を直しても残る
     let path = store.root().join("profile.md");
@@ -384,8 +384,13 @@ fn keeps_profile_and_candidates_apart() {
     let item = |title: &str, date: &str| Candidate {
         title: title.into(), date: date.into(), decides: "a|b\\".into(), place: "国".into(), url: "https://example.com/".into(), picked: true, ..Default::default()
     };
-    assert!(store.set_candidates(&[item("x", "来月")]).is_err());
-    let [none, late, soon] = [item("無い", ""), item("後", "2027-02-01"), item("先", "2027-01-31")];
-    store.set_candidates(&[none.clone(), late.clone(), soon.clone()]).unwrap();
-    assert_eq!(store.snapshot().unwrap().candidates, [soon, late, none]);
+    assert!(store.add_candidates(&[item("x", "来月")], false).is_err());
+    let [none, late, soon] = [item("無い", ""), item("後", "2999-02-01"), item("先", "2999-01-31")];
+    store.add_candidates(&[none.clone(), late.clone(), item("過ぎた", "2020-01-01")], false).unwrap();
+    // 足しても前の候補は残り、同じ題名は直り、日付が過ぎたものは外れる
+    let fixed = Candidate { stage: "可決".into(), ..none.clone() };
+    store.add_candidates(&[soon.clone(), fixed.clone()], false).unwrap();
+    assert_eq!(store.snapshot().unwrap().candidates, [soon.clone(), late, fixed]);
+    store.add_candidates(std::slice::from_ref(&soon), true).unwrap();
+    assert_eq!(store.candidates().unwrap(), [soon]);
 }
