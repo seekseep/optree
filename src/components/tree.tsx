@@ -36,7 +36,7 @@ function children(graph: Graph, node: Node, above: Set<string>): Branch[] {
   const stances = graph.stances(node.id).map(({ title, nodes }): Branch => {
     const known = nodes.filter((n) => n.fields.who)
     if (!known.length) return { ...branch(graph, nodes[0], above), unsure: true }
-    return { key: `s${title}`, title, note: `${known.length}の人や団体`, open: true, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
+    return { key: `s${title}`, title, note: `${known.length}${known.length < 10 ? 'つ' : ''}の立場`, open: true, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
   })
   return [
     ...stances,
@@ -47,15 +47,13 @@ function children(graph: Graph, node: Node, above: Set<string>): Branch[] {
   ]
 }
 
+/** 全体のツリー。情報源はライブラリに並べるので、ここには出さない */
 function whole(graph: Graph): Branch[] {
   const none = new Set<string>()
-  const sources = graph.nodes.filter((n) => n.kind === '情報源')
-  const categoryOf = (n: Node) => n.fields.category || 'その他'
   const loose = graph.nodes.filter((n) => n.kind === '情報' && !graph.from(n.id).length)
   return [
     ...graph.roots().map((n) => branch(graph, n, none)),
     ...bundle('どこにもつながっていない情報', loose.map((n) => branch(graph, n, none)), 0).filter((b) => b.children.length),
-    ...bundle('情報源', [...new Set(sources.map(categoryOf))].flatMap((category) => bundle(category, sources.filter((n) => categoryOf(n) === category).map((n) => branch(graph, n, none)), 0)), 0).filter((b) => b.children.length),
   ]
 }
 

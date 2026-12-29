@@ -7,6 +7,8 @@ export type View =
   | { name: 'tree'; id?: string }
   | { name: 'node'; id: string }
   | { name: 'original'; id: string }
+  /** 情報源の一覧 */
+  | { name: 'library' }
   | { name: 'settings' }
 
 export type Ui = {

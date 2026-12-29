@@ -55,15 +55,16 @@ function Opinions({ opinions }: { opinions: Node[] }) {
 }
 
 function Remove({ node }: { node: Node }) {
-  const { graph, go, reload } = useUi()
+  const { graph, reload } = useUi()
   const [open, setOpen] = useState(false)
   const fixed = graph.from(node.id).filter((n) => n.fixed === node.id)
+  const users = graph.from(node.id).length - fixed.length
   const remove = async () => {
     try {
       await api.removeNode(node.id)
       setOpen(false)
-      go({ name: 'tree', id: node.fixed ?? undefined })
-      toast.success('ゴミ箱(trashフォルダ)に移しました')
+      // この画面は片付き、1つ前の画面に戻る
+      toast.success(`${node.kind}「${nameOf(node)}」をゴミ箱(trashフォルダ)に移しました`)
       await reload()
     } catch (e) {
       toast.error(String(e))
@@ -71,13 +72,13 @@ function Remove({ node }: { node: Node }) {
   }
   return (
     <>
-      <Button size="icon-sm" variant="ghost" aria-label="消す" onClick={() => setOpen(true)}><Trash2Icon /></Button>
+      <Button size="sm" variant="ghost" className="text-muted-foreground -ml-2.5" onClick={() => setOpen(true)}><Trash2Icon />この{node.kind}を消す</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>「{nameOf(node)}」を消しますか？</DialogTitle>
+            <DialogTitle>{node.kind}「{nameOf(node)}」を消しますか？</DialogTitle>
             <DialogDescription>
-              データフォルダの trash に移し、ほかのノードからの参照を外します。{fixed.length > 0 && `このトピックにある立場と自分の意見、合わせて${fixed.length}件も移します。`}
+              {!fixed.length && `消えるのはこの${node.kind}だけです。`}データフォルダの trash に移します。{users > 0 && `使われている場所${users}件は残り、ここへのつながりだけが外れます。`}{fixed.length > 0 && `このトピックにある立場と自分の意見、合わせて${fixed.length}件も移します。`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -124,8 +125,6 @@ export function NodeView({ node }: { node: Node }) {
             {type !== 'まとめ' && <Choice label="信頼度" value={reliability} onChange={(v) => set('reliability', v)} options={RELIABILITIES.map((v) => ({ value: v, label: `信頼度${v}` }))} />}
           </>}
           {node.kind !== '情報' && reliability && <Reliability level={reliability} />}
-          <span className="flex-1" />
-          <Remove node={node} />
         </div>
         <div className="mt-5"><Facts node={node} /></div>
         {node.body && <Markdown text={node.body} className={node.kind === '自分の意見' ? 'opinion mt-6' : 'mt-6'} />}
@@ -142,6 +141,8 @@ export function NodeView({ node }: { node: Node }) {
         )}
         {labels.map((label) => <Section key={label} title={`${label} ${graph.to(node, label).length}`}><Rows nodes={graph.to(node, label)} /></Section>)}
         {incoming.length > 0 && <Section title={node.kind === 'トピック' ? `立場と、つながっている場所 ${incoming.length}` : `使われている場所 ${incoming.length}`}><Rows nodes={incoming} /></Section>}
+        {/* 開くボタンと取り違えないよう、読み終わりに離して置く */}
+        <div className="mt-10 border-t pt-4"><Remove node={node} /></div>
       </div>
     </article>
   )

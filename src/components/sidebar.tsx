@@ -1,4 +1,4 @@
-import { SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
+import { LibraryIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
@@ -32,7 +32,7 @@ function useSearch(ui: Ui | null, text: string) {
 
 function Topics({ ui, nodes, above, start }: { ui: Ui; nodes: Node[]; above: string[]; start: (view: View) => void }) {
   return nodes.map((node) => {
-    const active = ui.view.name !== 'settings' && ui.view.id === node.id
+    const active = 'id' in ui.view && ui.view.id === node.id
     const below = ui.graph.to(node, '枝').filter((n) => n.kind === 'トピック' && n.id !== node.id && !above.includes(n.id))
     return (
       <li key={node.id}>
@@ -77,7 +77,10 @@ export function Sidebar({ ui, start, text, setText }: {
             })}
           </> : <>
             <button className={item(ui.view.name === 'tree' && !ui.view.id)} aria-current={ui.view.name === 'tree' && !ui.view.id ? 'page' : undefined} onClick={() => start({ name: 'tree' })}>
-              <TreesIcon className="text-muted-foreground size-4" />全体のツリー
+              <TreesIcon className="text-muted-foreground size-4" />ツリー
+            </button>
+            <button className={item(ui.view.name === 'library')} aria-current={ui.view.name === 'library' ? 'page' : undefined} onClick={() => start({ name: 'library' })}>
+              <LibraryIcon className="text-muted-foreground size-4" />ライブラリ
             </button>
             {ui.graph.roots().length > 0 && <h2 className="text-muted-foreground mt-4 px-2 pb-1 text-xs font-medium">トピック</h2>}
             <ul><Topics ui={ui} nodes={ui.graph.roots()} above={[]} start={start} /></ul>

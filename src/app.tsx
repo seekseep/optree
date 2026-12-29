@@ -18,6 +18,7 @@ import { tauriTransport } from '@/lib/transport'
 import { UiContext, type Ui, type View } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { NodeView } from '@/views/node'
+import { LibraryView } from '@/views/library'
 import { OriginalView } from '@/views/original'
 import { SettingsView } from '@/views/settings'
 
@@ -36,6 +37,7 @@ function push(stack: View[], view: View) {
 function commandToView({ view, id }: { view: string; id: string }): View | null {
   switch (view) {
     case 'home': return HOME
+    case 'library': return { name: 'library' }
     case 'tree': case 'node': case 'original': return { name: view, id }
     default: return null
   }
@@ -43,8 +45,9 @@ function commandToView({ view, id }: { view: string; id: string }): View | null 
 
 function titleOf(view: View, graph: Graph) {
   if (view.name === 'settings') return '設定'
+  if (view.name === 'library') return 'ライブラリ'
   const node = view.id ? graph.byId.get(view.id) : undefined
-  if (!node) return '全体のツリー'
+  if (!node) return 'ツリー'
   return view.name === 'tree' ? `${nameOf(node)}のツリー` : view.name === 'original' ? '原本' : nameOf(node)
 }
 
@@ -58,12 +61,12 @@ export function App() {
   const graph = useMemo(() => snapshot && graphOf(snapshot), [snapshot])
 
   // 消されたノードの画面は片付ける
-  const shown = stack.filter((v) => v.name === 'settings' || !v.id || graph?.byId.has(v.id))
+  const shown = stack.filter((v) => !('id' in v) || !v.id || graph?.byId.has(v.id))
   const view = shown.at(-1) ?? HOME
 
   const go = useCallback((next: View) => setStack((s) => push(s, next)), [])
-  /** メニューから開くときは、重ねた画面を片付ける */
-  const start = useCallback((next: View) => setStack(push([HOME], next)), [])
+  /** メニューから開くときは、重ねた画面を片付ける。ツリーとライブラリは、どちらも一番下の画面になる */
+  const start = useCallback((next: View) => setStack(next.name === 'library' ? [next] : push([HOME], next)), [])
 
   const reload = useCallback(async () => {
     try {
@@ -149,6 +152,7 @@ export function App() {
 
   const render = (v: View) => {
     if (v.name === 'settings') return <SettingsView onOpen={(run) => void open(run)} onPreferences={(text) => chat.tell(`利用者が設定の画面で、好みを次のように直しました。\n${text || '(なし)'}`)} />
+    if (v.name === 'library') return <LibraryView />
     const node = v.id ? graph!.byId.get(v.id) : undefined
     if (!node) return <Tree />
     return v.name === 'tree' ? <Tree node={node} /> : v.name === 'node' ? <NodeView node={node} /> : <OriginalView key={node.id} item={node} />
