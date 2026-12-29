@@ -12,7 +12,8 @@
     "build:agent": "node scripts/build-agent.mjs",
     "tauri": "tauri",
     "app": "npm run build:agent && tauri dev",
-    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:rules": "node tests/rules.mjs"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.16.0",

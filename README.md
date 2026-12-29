@@ -36,6 +36,7 @@ nodes/N001.md            ノード。1つのことを1ファイルに書く
 highlights/N001.md       原本に付けたハイライト。種類、選んだ文、前後の文字、メモ
 snapshots/N001/          魚拓。残したときのページの写し(html)と本文(txt)
 screenshots/             原本の画像
+CLAUDE.md                Claudeへの好み。話し方や長さなど
 trash/                   消したノード
 ```
 
@@ -56,10 +57,13 @@ trash/                   消したノード
 
 ```
 src/                     画面(React、shadcn/ui)
-src/lib/chat.ts          ACPのクライアント。Claudeへの指示と許可の扱い
+claude/                  Claudeのルール。いつも守る決まり(rules.md)と、作業の手順(スキル)
+src/lib/session.ts       Claudeに渡すルール、道具、設定
+src/lib/chat.ts          ACPのクライアント。会話の進み方と許可の扱い
 src/lib/guide.ts         optreeからの話しかけ。フォルダ選び、はじめての案内、続きの声かけ
 src/lib/graph.ts         ノードのつながりを引く
 src-tauri/src/store.rs   mdファイルの読み書き。画面とClaudeの両方がここを通る
+src-tauri/src/preferences.rs 利用者の好み(データフォルダのCLAUDE.md)
 src-tauri/src/legacy.rs  前の形のデータをノードに写す
 src-tauri/src/marks.rs   ハイライトと魚拓の保存
 src-tauri/src/index.rs   検索(SQLite FTS5。2文字ずつに分けて日本語を探す)
@@ -72,10 +76,14 @@ src-tauri/src/backup.rs  GitHubへのバックアップと復元
 
 アプリは `claude-agent-acp` を起動し、`claude-agent-acp` がPCのClaude Codeを使う。Claude Codeはアプリ自身を `optree --mcp` として起動し、データの読み書きと画面の切り替えを行う。
 
+## Claudeのルール
+
+決まり、作業の手順、利用者の好み、必ず止めたいことを、別の場所に分けて置く。どこに何を書くかは [claude/README.md](claude/README.md) にある。
+
 ## ハイライトと魚拓
 
 - 原本の文を選び、「大事」か「注意」を押すと印が付く。最初に付けたときと、ページの本文が変わっていたときに、魚拓を自動で残す。前の魚拓は消さない。
-- Claudeに注意点を探してもらうと、理由を添えた候補が付く。魚拓に無い文は受け付けない。残すか消すかは利用者が決める。探す観点は `src/lib/chat.ts` に書き、どの立場の資料にも同じものを使う。
+- Claudeに注意点を探してもらうと、理由を添えた候補が付く。魚拓に無い文は受け付けない。残すか消すかは利用者が決める。探す観点は `claude/plugin/skills/check-original/SKILL.md` に書き、どの立場の資料にも同じものを使う。
 - ほかのサイトに置かれた画像とスタイル、背景の画像、動画は魚拓に入らない。PDFにはまだ対応していない。
 
 ## 安全のための決まり
@@ -84,6 +92,8 @@ src-tauri/src/backup.rs  GitHubへのバックアップと復元
 - 魚拓からはスクリプトを取り除き、開くときもスクリプトと外への通信を止める。
 - 印は原本のページの中に描くので、そのページのスクリプトからは印を付けた文が見える。メモはページに渡さない。
 - 読み取り、画面の切り替え、答えのボタン、ハイライトの候補以外は、Claudeが行う前に利用者へ確認する。意見の保存は毎回確認する。
+- Claudeには、ファイルの書き換えとコマンドの道具を渡さない。データの読み書きはoptreeの道具だけで行う。
+- 利用者がほかの仕事で使うClaude Codeの設定(`~/.claude` のルール、スキル、許可、接続先)は、optreeの会話では使わない。
 - アプリはClaudeのログイン情報を読まない。ログインはClaude Codeが管理する。
 - データフォルダに `.claude/settings.json` があると、Claude Codeがその設定を使う。他の人から受け取ったフォルダは、中身を確かめてから開く。
 
@@ -94,6 +104,7 @@ src-tauri/src/backup.rs  GitHubへのバックアップと復元
 ```sh
 npm test
 OPTREE_REAL=/path/to/data npm test   # 手元のデータフォルダでも確かめる
+npm run test:rules                   # Claudeに渡るルールと、確認が必ず出ることを確かめる(先に npm run build:agent と npm test)
 ```
 
 Claudeにログインせずに画面とMCPのつながりを確かめるには、`npm run build:agent` の後で `tests/fake-agent.mjs` を `src-tauri/agent/claude-agent-acp.mjs` に上書きして起動する。チャットに `["show", {"view": "original", "id": "N001"}]` のように道具の名前と入力を書くと、そのまま実行する。

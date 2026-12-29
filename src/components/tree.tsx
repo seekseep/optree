@@ -115,7 +115,7 @@ export function Tree({ node }: { node?: Node }) {
         )}
         {limbs.length > 0
           ? <Limbs limbs={limbs} />
-          : <p className="text-muted-foreground max-w-xs pt-1.5 pl-6 leading-7">{node ? 'ここから先の枝はまだありません。チャットで調べると、ここに広がっていきます。' : 'トピックはまだありません。チャットで話すと、ここに枝が増えていきます。'}</p>}
+          : !node && <p className="text-muted-foreground max-w-xs pt-1.5 pl-6 leading-7">トピックはまだありません。チャットで話すと、ここに枝が増えていきます。</p>}
       </div>
     </div>
   )

@@ -82,6 +82,8 @@ fn tools() -> Vec<Value> {
             json!({ "from": text("指す側の番号"), "to": text("指される側の番号") }), &["from", "to"]),
         tool("unlink", "参照を外す。ノードは残る", false,
             json!({ "from": text("指す側の番号"), "to": text("指される側の番号") }), &["from", "to"]),
+        tool("set_preference", "利用者の好み(話し方、長さ、見せ方)を1行残し、次の会話からも続ける。この先も続けてほしいと頼まれたときだけ使う", false,
+            json!({ "text": text("残す好み。短い1文。消すときは空"), "replaces": text("直すか消す、いまの1行。加えるだけなら書かない") }), &["text"]),
         tool("save_opinion", "利用者自身の意見を、新しい版として保存する。利用者が自分の言葉で述べ、文面を確かめたときだけ使う", false,
             json!({ "topic": text("トピックの番号"), "view": text("考え"), "reason": text("理由"), "doubt": text("迷っていること"),
                     "change": text("前回から変わったこと"), "refs": ids("根拠の情報の番号"), "review": text("次に見直す日(2026-01-31の形)") }),
@@ -188,6 +190,10 @@ impl Server {
             "unlink" => {
                 store.unlink(&field(&arguments, "from")?, &field(&arguments, "to")?)?;
                 json!("外しました")
+            }
+            "set_preference" => {
+                let part = |key: &str| arguments[key].as_str().unwrap_or_default();
+                json!(format!("好みを残しました。いまの会話でも、次の内容に従ってください。\n\n{}", store.set_preference(part("text"), part("replaces"))?))
             }
             "save_opinion" => json!({ "id": store.add_opinion(&parse(arguments)?)? }),
             _ => return Err(format!("知らない道具です: {name}")),

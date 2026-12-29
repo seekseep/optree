@@ -37,7 +37,7 @@ export type NodePatch = { title?: string; body?: string; base?: string; fields?:
 export type Bounds = { x: number; y: number; width: number; height: number; viewport: number }
 export type BackupStatus = { repo: string | null; changes: number; last: string | null }
 export type Requirement = { name: string; found: string | null; ok: boolean; help: string }
-export type AgentStart = { generation: number; cwd: string; mcp: { command: string; args: string[] } }
+export type AgentStart = { generation: number; cwd: string; mcp: { command: string; args: string[] }; plugin: string }
 
 export const api = {
   openLast: () => invoke<Snapshot | null>('open_last'),
@@ -69,6 +69,8 @@ export const api = {
   backupStatus: () => invoke<BackupStatus>('backup_status'),
   backupConnect: (repo: string) => invoke<void>('backup_connect', { repo }),
   backupSave: () => invoke<void>('backup_save'),
+  preferences: () => invoke<string>('preferences'),
+  writePreferences: (text: string, base: string) => invoke<void>('write_preferences', { text, base }),
   agentRequirements: () => invoke<Requirement[]>('agent_requirements'),
   agentStart: () => invoke<AgentStart>('agent_start'),
   agentSend: (generation: number, line: string) => invoke<void>('agent_send', { generation, line }),

@@ -148,7 +148,7 @@ export function App() {
   }
 
   const render = (v: View) => {
-    if (v.name === 'settings') return <SettingsView onOpen={(run) => void open(run)} />
+    if (v.name === 'settings') return <SettingsView onOpen={(run) => void open(run)} onPreferences={(text) => chat.tell(`利用者が設定の画面で、好みを次のように直しました。\n${text || '(なし)'}`)} />
     const node = v.id ? graph!.byId.get(v.id) : undefined
     if (!node) return <Tree />
     return v.name === 'tree' ? <Tree node={node} /> : v.name === 'node' ? <NodeView node={node} /> : <OriginalView key={node.id} item={node} />

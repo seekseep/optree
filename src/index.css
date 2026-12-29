@@ -137,6 +137,11 @@
 .opinion h2 { @apply text-muted-foreground mt-4 text-xs font-medium; }
 .opinion h2 + * { @apply mt-1; }
 
+/* いまやっていることの3つの点 */
+.dot { animation: dot 1.1s ease-in-out infinite; }
+@keyframes dot { 0%, 60%, 100% { opacity: 0.3; transform: scale(0.75); } 30% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+
 /* 意見の木の枝 */
 .branches { @apply relative flex flex-col gap-3 pl-10; }
 .branches > li { @apply relative flex items-start; }

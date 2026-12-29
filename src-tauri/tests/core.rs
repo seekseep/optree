@@ -315,3 +315,20 @@ fn keeps_highlights_and_captures() {
     fs::write(&path, fs::read_to_string(&path).unwrap() + "\n## H9\n\n書きかけ\n").unwrap();
     assert!(store.remove_highlight("N003", "H2").is_err());
 }
+
+#[test]
+fn keeps_preferences() {
+    let (_dir, store) = sample();
+    assert_eq!(store.preferences().unwrap(), "");
+    store.set_preference("短く\n話す", "").unwrap();
+    let text = store.set_preference("数字には年を添える", "").unwrap();
+    assert!(text.starts_with("# 自分の好み\n") && text.ends_with("\n\n- 短く 話す\n- 数字には年を添える\n"), "{text}");
+    assert!(store.set_preference("", "").is_err());
+    assert!(store.set_preference("x", "無い行").is_err());
+    assert!(store.set_preference("詳しく話す", "短く 話す").unwrap().contains("- 詳しく話す\n- 数字"));
+    assert!(!store.set_preference("", "詳しく話す").unwrap().contains("詳しく"));
+    let base = store.preferences().unwrap();
+    assert!(store.write_preferences("a", "古い").is_err());
+    store.write_preferences("", &base).unwrap();
+    assert!(!store.root().join("CLAUDE.md").exists());
+}

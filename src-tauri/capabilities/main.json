@@ -49,6 +49,8 @@
     "allow-backup-status",
     "allow-backup-connect",
     "allow-backup-save",
+    "allow-preferences",
+    "allow-write-preferences",
     "allow-agent-requirements",
     "allow-agent-start",
     "allow-agent-send",

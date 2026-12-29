@@ -5,6 +5,7 @@ pub mod index;
 pub mod legacy;
 pub mod marks;
 pub mod mcp;
+pub mod preferences;
 pub mod store;
 pub mod tools;
 
@@ -272,6 +273,16 @@ fn backup_save(state: State<App>) -> Result<()> {
 }
 
 #[tauri::command(async)]
+fn preferences(state: State<App>) -> Result<String> {
+    state.store()?.preferences()
+}
+
+#[tauri::command(async)]
+fn write_preferences(state: State<App>, text: String, base: String) -> Result<()> {
+    state.store()?.write_preferences(&text, &base)
+}
+
+#[tauri::command(async)]
 fn agent_requirements() -> Vec<agent::Requirement> {
     agent::requirements()
 }
@@ -280,10 +291,8 @@ fn agent_requirements() -> Vec<agent::Requirement> {
 #[tauri::command(async)]
 fn agent_start(app: AppHandle, state: State<App>) -> Result<Value> {
     let store = state.store()?;
-    let script = app
-        .path()
-        .resolve("agent/claude-agent-acp.mjs", BaseDirectory::Resource)
-        .map_err(|e| e.to_string())?;
+    let resource = |path: &str| app.path().resolve(path, BaseDirectory::Resource).map_err(|e| e.to_string());
+    let (script, plugin) = (resource("agent/claude-agent-acp.mjs")?, resource("claude/plugin")?);
     let mut guard = state.agent.lock().unwrap();
     guard.take();
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -300,7 +309,8 @@ fn agent_start(app: AppHandle, state: State<App>) -> Result<Value> {
     Ok(json!({
         "generation": generation,
         "cwd": root,
-        "mcp": { "command": plain_path(&exe), "args": ["--mcp", root, bridge_dir(&app)?] }
+        "mcp": { "command": plain_path(&exe), "args": ["--mcp", root, bridge_dir(&app)?] },
+        "plugin": plain_path(&plugin)
     }))
 }
 
@@ -351,8 +361,8 @@ pub fn run() {
             open_last, open_folder, create_folder, restore_folder, refresh, search, add_node, update_node,
             remove_node, link_nodes, unlink_nodes, add_opinion, attach_image, browser_open, browser_place,
             browser_step, browser_close, browser_fit, browser_paint, browser_reveal, capture_save, capture_open,
-            add_highlight, update_highlight, remove_highlight, backup_status, backup_connect, backup_save, agent_requirements, agent_start,
-            agent_send, agent_stop
+            add_highlight, update_highlight, remove_highlight, backup_status, backup_connect, backup_save, preferences,
+            write_preferences, agent_requirements, agent_start, agent_send, agent_stop
         ])
         .build(tauri::generate_context!())
         .expect("optreeを起動できません");

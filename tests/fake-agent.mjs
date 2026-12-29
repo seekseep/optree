@@ -50,6 +50,7 @@ const handlers = {
     await request(mcp.stdin, 'initialize', { protocolVersion: '2025-06-18' })
     return { sessionId: 's1' }
   },
+  'session/set_mode': () => ({}),
   'session/prompt': async ({ sessionId, prompt }) => {
     const [name, input] = JSON.parse(prompt[0].text.replace(/^<画面>[\s\S]*?<\/画面>\s*/, ''))
     const result = await useTool(sessionId, name, input)

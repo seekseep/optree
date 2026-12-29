@@ -1,26 +1,31 @@
 import { SquarePenIcon } from 'lucide-react'
-import { Fragment, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
+import { Fragment, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/button'
 import type { Node } from '@/lib/api'
 import type { Chat, Choice, Entry, Permission } from '@/lib/chat'
 import { nameOf } from '@/lib/graph'
 import { UiContext } from '@/lib/ui'
-import { cn } from '@/lib/utils'
 import { Composer } from './composer'
 import { Logo } from './logo'
 import { Markdown } from './markdown'
 
-
-const TOOL_NAMES: Record<string, string> = {
-  search: 'ノードをさがす', get: 'ノードを読む', show: '画面を開く', read_original: '原本を読む', add_highlights: '注意点の候補を付ける',
-  add_topic: 'トピックを加える', add_info: '情報を加える', add_source: '情報源を加える', add_position: '立場を加える', update: 'ノードを直す',
-  link: 'ノードをつなぐ', unlink: 'つながりを外す', save_opinion: '自分の意見を保存する',
+/** 道具の名前。終わったときと、している間 */
+const TOOL_NAMES: Record<string, [string, string]> = {
+  search: ['ノードをさがす', 'ノードをさがしています'], get: ['ノードを読む', 'ノードを読んでいます'],
+  show: ['画面を開く', '画面を開いています'], offer: ['答えの候補を出す', '答えの候補を考えています'],
+  read_original: ['原本を読む', '原本を読んでいます'], add_highlights: ['注意点の候補を付ける', '注意点の候補を付けています'],
+  add_topic: ['トピックを加える', 'トピックを加えています'], add_info: ['情報を加える', '情報を加えています'],
+  add_source: ['情報源を加える', '情報源を加えています'], add_position: ['立場を加える', '立場を加えています'],
+  update: ['ノードを直す', 'ノードを直しています'], link: ['ノードをつなぐ', 'ノードをつないでいます'], unlink: ['つながりを外す', 'つながりを外しています'],
+  save_opinion: ['自分の意見を保存する', '自分の意見を保存しています'], set_preference: ['好みを残す', '好みを残しています'],
+  Skill: ['手順を読む', '手順を確かめています'], WebSearch: ['ウェブで探す', 'ウェブで探しています'],
+  WebFetch: ['ページを読む', 'ページを読んでいます'], Read: ['ファイルを読む', 'ファイルを読んでいます'],
 }
 const FIELD_NAMES: Record<string, string> = {
-  text: '言葉', topic: 'トピック', kind: '種類', type: '区別', reliability: '信頼度', source: '情報源', title: '題名', body: '内容', date: '日付',
+  text: '内容', topic: 'トピック', kind: '種類', type: '区別', reliability: '信頼度', source: '情報源', title: '題名', body: '内容', date: '日付',
   url: 'URL', id: '番号', view: '考え', reason: '理由', doubt: '迷っていること', change: '前回から変わったこと', parent: '枝を出す元',
   refs: '根拠', review: '次に見直す日', who: 'だれの立場か', provides: '取れる情報', from: 'つなぐ元', to: 'つなぐ先',
-  category: '分類', next: '次の動き', command: 'コマンド', file_path: 'ファイル',
+  category: '分類', next: '次の動き', command: 'コマンド', file_path: 'ファイル', replaces: '前の書き方', skill: '手順', query: '探す言葉', prompt: '読み取ること',
 }
 const NOTHING: Entry = { type: 'notice', id: '', text: '' }
 const OPTION_NAMES: Record<string, string> = {
@@ -29,7 +34,8 @@ const OPTION_NAMES: Record<string, string> = {
 
 const ORDER = Object.keys(OPTION_NAMES)
 
-const label = (tool: string, title: string) => TOOL_NAMES[tool.replace(/^mcp__optree__/, '')] ?? title
+const namesOf = (tool: string) => TOOL_NAMES[tool.replace(/^mcp__optree__/, '')]
+const label = (tool: string, title: string) => namesOf(tool)?.[0] ?? title
 
 const show = (value: unknown) => {
   if (typeof value === 'string') return value
@@ -100,18 +106,67 @@ function Line({ entry }: { entry: Entry }) {
     case 'optree': return <div><p className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs"><Logo className="text-primary size-4" />optree</p><Markdown text={entry.text} /></div>
     case 'agent': return <Markdown text={entry.text} />
     case 'notice': return <p className="text-muted-foreground">{entry.text}</p>
-    case 'thought': return (
-      <details className="text-muted-foreground text-xs"><summary className="cursor-pointer">考えたこと</summary><p className="mt-1 whitespace-pre-wrap">{entry.text}</p></details>
-    )
-    case 'tool': return (
-      <details className="text-muted-foreground text-xs">
-        <summary className={cn('cursor-pointer', entry.status === 'in_progress' && 'animate-pulse')}>
-          {label(entry.tool, entry.title)}{entry.status === 'failed' && '(できませんでした)'}
-        </summary>
-        <Inputs input={entry.input} />
-      </details>
-    )
   }
+}
+
+type Step = Extract<Entry, { type: 'tool' }> | Extract<Entry, { type: 'thought' | 'agent' | 'notice' }>
+const isDone = (e: Step) => e.type !== 'tool' || e.status === 'completed' || e.status === 'failed'
+
+/** 終わった作業。1つにまとめて閉じておき、開くと1つずつ見られる */
+function Works({ steps }: { steps: Step[] }) {
+  const failed = steps.filter((e) => e.type === 'tool' && e.status === 'failed').length
+  return (
+    <details className="text-muted-foreground text-xs">
+      <summary className="cursor-pointer">やったこと {steps.length}件{failed > 0 && `(できなかったもの ${failed}件)`}</summary>
+      <div className="mt-2 grid gap-2 border-l pl-3">
+        {steps.map((e) => (
+          <details key={e.id}>
+            <summary className="cursor-pointer">{e.type === 'tool' ? label(e.tool, e.title) : '考えたこと'}{e.type === 'tool' && e.status === 'failed' && '(できませんでした)'}</summary>
+            {e.type === 'tool' ? <Inputs input={e.input} /> : <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{e.text}</p>}
+          </details>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+/** いまやっていることを1行で出す */
+function Doing({ text, began }: { text: string; began: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <p className="text-muted-foreground flex items-center gap-2.5" aria-live="off">
+      <span className="flex gap-1" aria-hidden>
+        {[0, 1, 2].map((i) => <span key={i} className="dot bg-primary size-1.5 rounded-full" style={{ animationDelay: `${i * 0.16}s` }} />)}
+      </span>
+      {text}
+      <span className="text-xs tabular-nums">{Math.max(0, Math.round((now - began) / 1000))}秒</span>
+    </p>
+  )
+}
+
+function doingOf(entries: Entry[], starting: boolean) {
+  if (starting) return 'Claudeにつないでいます'
+  const last = entries.at(-1)
+  const tool = entries.findLast((e) => e.type === 'tool' && !isDone(e))
+  if (tool?.type === 'tool') return namesOf(tool.tool)?.[1] ?? `${tool.title}を使っています`
+  return last?.type === 'agent' ? '返事を書いています' : '考えています'
+}
+
+/** 利用者の発言ごとに区切り、そのあとの作業を1つにまとめる */
+function turnsOf(entries: Entry[]) {
+  const turns: { id: string; steps: Step[]; lines: Entry[] }[] = []
+  for (const e of entries) {
+    if (e.type === 'user' || !turns.length) turns.push({ id: e.id, steps: [], lines: [] })
+    const turn = turns.at(-1)!
+    if (e.type === 'thought' || e.type === 'tool') {
+      if (!isOffer(e) && isDone(e)) turn.steps.push(e)
+    } else turn.lines.push(e)
+  }
+  return turns
 }
 
 export function ChatPanel({ chat, draft, setDraft, about, onDetach, onRestart }: {
@@ -151,15 +206,22 @@ export function ChatPanel({ chat, draft, setDraft, about, onDetach, onRestart }:
       <div ref={list} className="min-h-0 flex-1 overflow-auto px-4 py-4"
         onScroll={() => { const l = list.current!; follow.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60 }}>
         <div className="grid gap-4 [&>*]:min-w-0" aria-live="polite">
-          {state.entries.filter((e) => !isOffer(e)).map((e, i, all) => (
-            <Fragment key={e.id}>
-              {all[i - 1]?.type === 'user' && e.type !== 'optree' && e.type !== 'user' && <p className="text-muted-foreground -mb-3 text-xs">Claude</p>}
-              <Line entry={e} />
-            </Fragment>
-          ))}
+          {turnsOf(state.entries).map(({ id, steps, lines }) => {
+            const [first, ...rest] = lines
+            const asked = first?.type === 'user'
+            const answers = asked ? rest : lines
+            return (
+              <Fragment key={id}>
+                {asked && <Line entry={first} />}
+                {(steps.length > 0 || (asked && answers.some((e) => e.type === 'agent'))) && <p className="text-muted-foreground -mb-3 text-xs">Claude</p>}
+                {steps.length > 0 && <Works steps={steps} />}
+                {answers.map((e) => <Line key={e.id} entry={e} />)}
+              </Fragment>
+            )
+          })}
           {!busy && !state.permission && choices.length > 0 && <Choices choices={choices} onChoose={(c) => { follow.current = true; chat.choose(c) }} />}
           {state.permission && <Ask permission={state.permission} />}
-          {state.phase === 'starting' && <p className="text-muted-foreground">Claudeにつないでいます</p>}
+          {busy && !state.permission && <Doing text={doingOf(since, state.phase === 'starting')} began={state.began} />}
           {state.loggedOut && <p role="alert">Claudeにログインしていません。ターミナルで <code className="bg-muted rounded px-1">claude</code> を起動してログインし、右上のボタンで新しいチャットを始めてください。</p>}
           {state.error && <p role="alert" className="text-destructive break-words whitespace-pre-wrap">{state.error}</p>}
           <div ref={end} />

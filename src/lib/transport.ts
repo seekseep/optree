@@ -26,6 +26,7 @@ export const tauriTransport: Transport = {
       return {
         cwd: started.cwd,
         mcp: started.mcp,
+        plugin: started.plugin,
         send: (line) => (queue = queue.catch(() => {}).then(() => api.agentSend(started.generation, line))),
         stop: async () => { unlisten(); await api.agentStop() },
       }
