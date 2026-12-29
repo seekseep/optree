@@ -71,9 +71,9 @@ export function SettingsView({ onOpen, onChanged }: { onOpen: (open: () => Promi
       await load()
     }
   }
-  const change = async () => {
-    const path = await open({ directory: true, title: 'データフォルダを選ぶ' })
-    if (path) onOpen(() => api.openFolder(path))
+  const change = async (title: string, run: (path: string) => Promise<Snapshot>) => {
+    const path = await open({ directory: true, title })
+    if (path) onOpen(() => run(path))
   }
 
   return (
@@ -82,7 +82,10 @@ export function SettingsView({ onOpen, onChanged }: { onOpen: (open: () => Promi
         <section>
           <h2 className="font-semibold">データフォルダ</h2>
           <p className="text-muted-foreground mt-1 break-all">{snapshot.root}</p>
-          <Button size="sm" variant="outline" className="mt-3" onClick={change}>別のフォルダを開く</Button>
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => change('データフォルダを選ぶ', api.openFolder)}>別のフォルダを開く</Button>
+            <Button size="sm" variant="outline" onClick={() => change('空のフォルダを選ぶ', api.createFolder)}>新しく作る</Button>
+          </div>
         </section>
         <Notes title="プロフィール" placeholder="例: - 投票できる所: 札幌市" load={api.profile} store={api.writeProfile} onSaved={(text) => onChanged('プロフィール', text)}
           help="トピックの候補を選ぶときに、会話と一緒にClaudeに送ります。GitHubのバックアップには送りません。空にして保存すると消えます。" />
