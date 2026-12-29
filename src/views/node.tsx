@@ -8,7 +8,7 @@ import { Markdown } from '@/components/markdown'
 import { Choice, KindIcon, NodeRow, Reliability } from '@/components/parts'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { api, RELIABILITIES, TYPES, type Node } from '@/lib/api'
+import { api, RELIABILITIES, SPEAKER_TYPES, TYPES, type Node } from '@/lib/api'
 import { isMine, nameOf } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 
@@ -16,7 +16,8 @@ import { useUi } from '@/lib/ui'
 const FACTS: Record<Node['kind'], [key: string, label: string][]> = {
   トピック: [['next', '次の動き'], ['reason', '関わる理由'], ['status', '状態'], ['priority', '優先度'], ['review', '次に見る日']],
   争点: [],
-  意見: [['who', 'だれの意見か'], ['date', 'いつの意見か'], ['status', '状態'], ['review', '次に見直す日']],
+  意見: [['date', 'いつの意見か'], ['status', '状態'], ['review', '次に見直す日']],
+  発言者: [],
   根拠: [['date', '日付'], ['retrieved', '取得した日'], ['checked', '自分で確かめた日']],
   情報源: [['provides', '取れる情報'], ['category', '分類']],
 }
@@ -54,11 +55,36 @@ function Opinions({ opinions }: { opinions: Node[] }) {
   )
 }
 
+/** 発言者の意見を、争点と答えの組で並べる */
+function Spoken({ node }: { node: Node }) {
+  const { graph, go } = useUi()
+  const spoken = graph.spoken(node.id)
+  if (!spoken.length) return <p className="text-muted-foreground leading-6">この発言者の意見は、まだありません。</p>
+  const topics = [...new Set(spoken.map(({ homes }) => homes[0]))]
+  return topics.map((topic) => (
+    <div key={topic?.id ?? ''} className="mt-4 first:mt-0">
+      {topic && <button className="text-muted-foreground text-xs underline-offset-4 hover:underline" onClick={() => go({ name: 'tree', id: topic.id })}>{topic.title}</button>}
+      <ul className="-mx-2 mt-1">
+        {spoken.filter(({ homes }) => homes[0] === topic).map(({ node: opinion, homes }) => (
+          <li key={opinion.id}>
+            <button className="hover:bg-accent focus-visible:ring-ring/50 grid w-full grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4 rounded-md px-2 py-1.5 text-left leading-6 outline-none focus-visible:ring-2" onClick={() => go({ name: 'node', id: opinion.id })}>
+              <span className="text-muted-foreground">{homes[1]?.title}</span>
+              <span>{opinion.title}{opinion.fields.date && <span className="text-muted-foreground ml-2 text-xs">{opinion.fields.date}</span>}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ))
+}
+
 function Remove({ node }: { node: Node }) {
   const { graph, reload } = useUi()
   const [open, setOpen] = useState(false)
   const fixed = graph.inside(node)
   const users = graph.from(node.id).filter((n) => n.fixed !== node.id).length
+  // 発言者の無い意見を作らないよう、store.rs も断る
+  if (node.kind === '発言者' && users) return <p className="text-muted-foreground text-xs leading-5">意見がある発言者は消せません。</p>
   const remove = async () => {
     try {
       await api.removeNode(node.id)
@@ -97,9 +123,10 @@ export function NodeView({ node }: { node: Node }) {
   const { url, type, reliability } = node.fields
   const opinions = graph.opinions(node.id)
   const highlights = snapshot.highlights.filter((h) => h.item === node.id && !h.candidate)
-  const labels = [...new Set(node.refs.map((r) => r.label))]
+  const labels = [...new Set(node.refs.map((r) => r.label))].filter((label) => label !== '発言者')
+  const speaker = graph.to(node, '発言者')[0]
   const inside = graph.from(node.id).filter((n) => n.fixed === node.id)
-  const incoming = graph.from(node.id).filter((n) => n.fixed !== node.id)
+  const incoming = node.kind === '発言者' ? [] : graph.from(node.id).filter((n) => n.fixed !== node.id)
   const set = async (key: string, value: string) => {
     try {
       await api.updateNode(node.id, { fields: { [key]: value } })
@@ -120,8 +147,10 @@ export function NodeView({ node }: { node: Node }) {
         <h1 className="mt-1.5 text-xl leading-snug font-semibold">{node.title}</h1>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {node.kind === '根拠' && url && <Button size="sm" onClick={() => go({ name: 'original', id: node.id })}><EyeIcon />原本を見る</Button>}
-          {node.kind === '情報源' && url && <Button size="sm" variant="outline" onClick={() => openUrl(url)}><ExternalLinkIcon />ブラウザで開く</Button>}
-          {(node.kind === 'トピック' || node.kind === '争点' || node.refs.length > 0) && <Button size="sm" variant="outline" onClick={() => go({ name: 'tree', id: node.id })}><ListTreeIcon />ツリーで見る</Button>}
+          {(node.kind === '情報源' || node.kind === '発言者') && url && <Button size="sm" variant="outline" onClick={() => openUrl(url)}><ExternalLinkIcon />{node.kind === '発言者' ? '公式のページ' : 'ブラウザで開く'}</Button>}
+          {(node.kind === 'トピック' || node.kind === '争点' || node.refs.length > 0) && node.kind !== '発言者' && <Button size="sm" variant="outline" onClick={() => go({ name: 'tree', id: node.id })}><ListTreeIcon />ツリーで見る</Button>}
+          {speaker && <Button size="sm" variant="outline" onClick={() => go({ name: 'node', id: speaker.id })}><KindIcon node={speaker} />{speaker.title}</Button>}
+          {node.kind === '発言者' && <Choice label="組織か人か" value={type} onChange={(v) => set('type', v)} options={SPEAKER_TYPES.map((v) => ({ value: v, label: v }))} />}
           {node.kind === '根拠' && <>
             <Choice label="区別" value={type} onChange={(v) => set('type', v)} options={TYPES.map((v) => ({ value: v, label: v }))} />
             {type !== 'まとめ' && <Choice label="信頼度" value={reliability} onChange={(v) => set('reliability', v)} options={RELIABILITIES.map((v) => ({ value: v, label: `信頼度${v}` }))} />}
@@ -136,6 +165,7 @@ export function NodeView({ node }: { node: Node }) {
             <img className="max-h-[32rem] rounded-lg border object-contain object-left-top" alt={`${node.title} の画面`} src={convertFileSrc(`${snapshot.root}/${node.image}`)} />
           </figure>
         )}
+        {node.kind === '発言者' && <Section title={`意見 ${graph.from(node.id, '意見').length}`}><Spoken node={node} /></Section>}
         {node.kind === '争点' && (
           <Section title="自分の意見">
             {opinions.length ? <Opinions opinions={opinions} /> : <p className="text-muted-foreground leading-6">まだ書いていません。チャットで話すと、文面を確かめてから残せます。</p>}

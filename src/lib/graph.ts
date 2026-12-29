@@ -2,7 +2,7 @@ import type { Kind, Node, Snapshot } from './api'
 
 export const today = () => new Date().toLocaleDateString('sv-SE')
 
-/** 利用者自身の意見の who(store.rs の ME) */
+/** 利用者自身の意見の who(store.rs の ME)。ほかの人の意見の who には、Rust側が発言者の名前を入れる */
 export const isMine = (node: Node) => node.kind === '意見' && node.fields.who === '自分'
 
 /** ほかの人の意見は、答えよりもだれのものかを先に見せる */
@@ -85,6 +85,11 @@ export class Graph {
       const longest = Math.max(...hits.map((n) => nameOf(n).length))
       return hits.filter((n) => nameOf(n).length === longest).slice(0, 5)
     })
+  }
+
+  /** 発言者の、争点ごとの意見。同じ発言者の答えを、争点をまたいで見る */
+  spoken(speaker: string) {
+    return this.from(speaker, '意見').map((node) => ({ node, homes: this.homes(node) }))
   }
 
   topics() {

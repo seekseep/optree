@@ -17,6 +17,7 @@ const TOOL_NAMES: Record<string, [string, string]> = {
   add_topic: ['トピックを加える', 'トピックを加えています'], add_basis: ['根拠を加える', '根拠を加えています'],
   add_issue: ['争点を加える', '争点を加えています'], move_to_issue: ['別の争点に移す', '別の争点に移しています'],
   add_source: ['情報源を加える', '情報源を加えています'], add_opinion: ['ほかの人の意見を加える', 'ほかの人の意見を加えています'],
+  add_speaker: ['発言者を加える', '発言者を加えています'],
   get_profile: ['プロフィールを読む', 'プロフィールを読んでいます'], save_profile: ['プロフィールをこのPCに残す', 'プロフィールを残しています'],
   set_candidates: ['トピックの候補を並べる', 'トピックの候補を並べています'],
   update: ['ノードを直す', 'ノードを直しています'], link: ['ノードをつなぐ', 'ノードをつないでいます'], unlink: ['つながりを外す', 'つながりを外しています'],
@@ -27,7 +28,7 @@ const TOOL_NAMES: Record<string, [string, string]> = {
 const FIELD_NAMES: Record<string, string> = {
   text: '内容', topic: 'トピック', issue: '争点', ids: '移すもの', kind: '種類', type: '区別', reliability: '信頼度', source: '情報源', title: '題名', body: '内容', date: '日付',
   url: 'URL', id: '番号', view: '考え', reason: '理由', doubt: '迷っていること', change: '前回から変わったこと', parent: '枝を出す元',
-  refs: '根拠', review: '次に見直す日', who: 'だれの意見か', area: '投票できる所', age: '年齢', gender: '性別', family: '家族構成', work: '仕事', items: '候補', provides: '取れる情報', from: 'つなぐ元', to: 'つなぐ先',
+  refs: '根拠', review: '次に見直す日', speaker: '発言者', area: '投票できる所', age: '年齢', gender: '性別', family: '家族構成', work: '仕事', items: '候補', provides: '取れる情報', from: 'つなぐ元', to: 'つなぐ先',
   category: '分類', next: '次の動き', command: 'コマンド', file_path: 'ファイル', replaces: '前の書き方', skill: '手順', query: '探す言葉', prompt: '読み取ること',
 }
 const NOTHING: Entry = { type: 'notice', id: '', text: '' }

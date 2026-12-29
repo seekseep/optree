@@ -1,4 +1,4 @@
-import { CheckIcon, FileTextIcon, LibraryIcon, MessageCircleIcon, NotebookTextIcon, PencilLineIcon, SplitIcon, SproutIcon } from 'lucide-react'
+import { Building2Icon, CheckIcon, FileTextIcon, LibraryIcon, MessageCircleIcon, NotebookTextIcon, PencilLineIcon, SplitIcon, SproutIcon, UserIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -8,10 +8,11 @@ import { countOf, isMine, nameOf, WHOLE, type Graph } from '@/lib/graph'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/lib/ui'
 
-const ICONS = { トピック: SproutIcon, 争点: SplitIcon, 意見: MessageCircleIcon, 根拠: FileTextIcon, 情報源: LibraryIcon }
+const ICONS = { トピック: SproutIcon, 争点: SplitIcon, 意見: MessageCircleIcon, 発言者: UsersIcon, 根拠: FileTextIcon, 情報源: LibraryIcon }
 
 export function KindIcon({ node, className = 'size-4' }: { node: Node; className?: string }) {
-  const Icon = node.fields.type === 'まとめ' ? NotebookTextIcon : isMine(node) ? PencilLineIcon : ICONS[node.kind]
+  const { type } = node.fields
+  const Icon = type === 'まとめ' ? NotebookTextIcon : type === '組織' ? Building2Icon : type === '人' ? UserIcon : isMine(node) ? PencilLineIcon : ICONS[node.kind]
   return <Icon className={cn('text-muted-foreground shrink-0', className)} aria-hidden />
 }
 
@@ -29,6 +30,7 @@ export function hint(graph: Graph, node: Node) {
       return [who ? countOf(who, '意見') : '意見はまだありません', graph.opinions(node.id).length > 0 && '自分の意見あり'].filter(Boolean).join('・')
     }
     case '根拠': return [f.type, f.reliability && `信頼度${f.reliability}`, f.date].filter(Boolean).join('・')
+    case '発言者': return [f.type, countOf(graph.from(node.id, '意見').length, '意見')].filter(Boolean).join('・')
     case '情報源': return [f.category, f.reliability && `信頼度${f.reliability}`].filter(Boolean).join('・')
     case '意見': return isMine(node) ? `自分の意見・${f.date ?? ''}` : f.who ? node.title : (f.status ?? '発表で未確認')
   }

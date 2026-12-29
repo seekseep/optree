@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export const KINDS = ['トピック', '争点', '意見', '根拠', '情報源'] as const
+export const KINDS = ['トピック', '争点', '意見', '発言者', '根拠', '情報源'] as const
 export type Kind = (typeof KINDS)[number]
 export const TYPES = ['事実', '数値', '主張', '感情', '歴史', '文化・宗教', 'まとめ'] as const
 export const RELIABILITIES = ['A', 'B', 'C'] as const
@@ -33,6 +33,7 @@ export type Candidate = {
   picked: boolean
   official: string; url: string
 }
+export const SPEAKER_TYPES = ['組織', '人']
 export type Snapshot = {
   root: string
   /** 開いたときに、前の形のデータを直したか */

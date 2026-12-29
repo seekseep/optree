@@ -21,12 +21,15 @@ pub type Result<T> = std::result::Result<T, String>;
 
 pub const TOPIC: &str = "トピック";
 pub const ISSUE: &str = "争点";
-/// 争点への答え。だれの意見かは who に書く
+/// 争点への答え。ほかの人の意見は発言者を1人だけ参照し、利用者自身の意見は who に「自分」と書く
 pub const OPINION: &str = "意見";
+/// 意見を言った組織か人。同じ発言者は1つだけにし、いくつの意見からでも参照する
+pub const SPEAKER: &str = "発言者";
 /// 意見を支える事実や主張。出どころの情報源を必ず持つ
 pub const INFO: &str = "根拠";
 pub const SOURCE: &str = "情報源";
-pub const KINDS: [&str; 5] = [TOPIC, ISSUE, OPINION, INFO, SOURCE];
+pub const KINDS: [&str; 6] = [TOPIC, ISSUE, OPINION, SPEAKER, INFO, SOURCE];
+pub const SPEAKER_TYPES: [&str; 2] = ["組織", "人"];
 
 /// 利用者自身の意見の who
 pub const ME: &str = "自分";
@@ -255,6 +258,19 @@ fn has_old_kind(text: &str) -> bool {
     kind.is_some_and(|k| ["立場", "自分の意見", "情報"].contains(&unquote(k).as_str()))
 }
 
+/// 発言者のノードが無かったころの、ほかの人の意見か
+fn is_nameless(node: &Node) -> bool {
+    node.kind == OPINION && !is_mine(node) && node.fields.contains_key("who") && speaker_of(node).is_none()
+}
+
+/// 名前だけで組織と分かるか。いくつかの名前を並べたものや、説明の付いたものは決めつけない
+fn is_organization(name: &str) -> bool {
+    const ENDS: [&str; 16] =
+        ["党", "会", "省", "庁", "府", "県", "市", "町", "村", "区", "連合", "連盟", "組合", "機構", "会議所", "新選組"];
+    // 「〇〇の会」の「の」は、説明ではなく名前の一部
+    !name.trim_end_matches("の会").contains(['、', '・', ',', '(', '(', 'の', 'と']) && ENDS.iter().any(|e| name.ends_with(e))
+}
+
 fn parse(id: &str, text: &str) -> Result<Node> {
     let rest = text.strip_prefix("---\n").ok_or("前書きがありません")?;
     let (head, body) = rest.split_once("\n---\n").or_else(|| Some((rest.strip_suffix("\n---")?, ""))).ok_or("前書きが閉じていません")?;
@@ -369,6 +385,7 @@ pub fn home_of(kind: &str) -> Option<&'static str> {
 fn label_for(from: &str, to: &str) -> &'static str {
     match (from, to) {
         (_, SOURCE) => FROM,
+        (_, SPEAKER) => SPEAKER,
         (ISSUE | OPINION, INFO) => BASIS,
         _ => BRANCH,
     }
@@ -377,6 +394,11 @@ fn label_for(from: &str, to: &str) -> &'static str {
 /// 利用者自身の意見か
 pub fn is_mine(node: &Node) -> bool {
     node.kind == OPINION && node.fields.get("who").is_some_and(|w| w == ME)
+}
+
+/// ほかの人の意見の発言者
+fn speaker_of(node: &Node) -> Option<&str> {
+    node.refs.iter().find(|r| r.label == SPEAKER).map(|r| r.to.as_str())
 }
 
 /// 項目の中身が、種類ごとの決まりに合っているか
@@ -398,6 +420,9 @@ fn check(node: &Node) -> Result<()> {
             }
             one_of(get("reliability"), &RELIABILITIES, "信頼度")
         }
+        SPEAKER if node.title == ME => Err("利用者自身は、発言者に加えません".into()),
+        // 前のデータから移した発言者は、組織か人かが分からないことがある
+        SPEAKER if !get("type").is_empty() => one_of(get("type"), &SPEAKER_TYPES, "発言者の種別"),
         SOURCE => {
             required(get("url"), "URL")?;
             required(get("category"), "分類")?;
@@ -459,7 +484,15 @@ impl Store {
 
     pub fn snapshot(&self) -> Result<Snapshot> {
         let mut problems = Vec::new();
-        let nodes = self.nodes(&mut problems)?;
+        let mut nodes = self.nodes(&mut problems)?;
+        // 画面と検索で使えるように、発言者の名前を意見に添える。ファイルには書かない
+        let names: BTreeMap<String, String> =
+            nodes.iter().filter(|n| n.kind == SPEAKER).map(|n| (n.id.clone(), n.title.clone())).collect();
+        for node in nodes.iter_mut().filter(|n| n.kind == OPINION) {
+            if let Some(name) = speaker_of(node).and_then(|id| names.get(id)) {
+                node.fields.insert("who".into(), name.clone());
+            }
+        }
         let known: HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
         for node in &nodes {
             for to in node.refs.iter().map(|r| &r.to).chain(&node.fixed).filter(|to| !known.contains(to.as_str())) {
@@ -545,13 +578,16 @@ impl Store {
         if from.kind == TOPIC && node.kind == TOPIC {
             return Err("トピックの下にトピックは置けません。答えが分かれる問いは争点に、別の話は新しいトピックにしてください".into());
         }
+        if node.kind == SPEAKER && (from.kind != OPINION || is_mine(from)) {
+            return Err("発言者は、ほかの人の意見からだけ参照できます".into());
+        }
         Ok(Ref { label: label_for(&from.kind, &node.kind).into(), to: to.into() })
     }
 
     pub fn add_node(&self, new: &NewNode) -> Result<String> {
         one_of(&new.kind, &KINDS, "種類")?;
-        if new.kind == OPINION && new.fields.get("who").is_some_and(|w| one_line(w) == ME) {
-            return Err("利用者自身の意見は、save_my_opinion で保存してください".into());
+        if new.kind == OPINION && new.fields.contains_key("who") {
+            return Err("だれの意見かは、発言者の番号で書いてください。利用者自身の意見は save_my_opinion で保存してください".into());
         }
         let _lock = self.lock()?;
         self.insert(new)
@@ -585,10 +621,18 @@ impl Store {
                     return Err("どの情報源のものかを、参照に入れてください".into());
                 }
             }
-            OPINION => {
-                required(node.fields.get("who").map(String::as_str).unwrap_or_default(), "だれの意見か")?;
-                if !is_mine(&node) && !has(BASIS) {
+            OPINION if !is_mine(&node) => {
+                if node.refs.iter().filter(|r| r.label == SPEAKER).count() != 1 {
+                    return Err("発言者を1つだけ選んでください".into());
+                }
+                if !has(BASIS) {
                     return Err("根拠の番号を1つ以上付けてください".into());
+                }
+            }
+            SPEAKER => {
+                one_of(node.fields.get("type").map(String::as_str).unwrap_or_default(), &SPEAKER_TYPES, "発言者の種別")?;
+                if let Some(same) = self.nodes(&mut vec![])?.into_iter().find(|n| n.kind == SPEAKER && n.title == node.title) {
+                    return Err(format!("同じ名前の発言者があります: {} {}", same.id, same.title));
                 }
             }
             SOURCE => {
@@ -668,6 +712,7 @@ impl Store {
 
     /// 種類の分け方が前の形のデータを直す。「立場」と「自分の意見」は「意見」に、「情報」は「根拠」にし、
     /// トピックに直接付いていた意見は、全体についての争点に移す。
+    /// 「だれの意見か」と書いてあった名前は、発言者のノードにする。
     /// 直す前のファイルは残す。途中で落ちても、次に開いたときに残りを直す
     fn renew(&mut self) -> Result<()> {
         let nodes = self.nodes(&mut vec![])?;
@@ -675,7 +720,7 @@ impl Store {
         let mut old = Vec::new();
         for node in &nodes {
             let astray = home_of(&node.kind) == Some(ISSUE) && node.fixed.as_deref().is_some_and(is_topic);
-            if astray || has_old_kind(&read(&self.path(&node.id)?)?) {
+            if astray || is_nameless(node) || has_old_kind(&read(&self.path(&node.id)?)?) {
                 old.push((node, astray));
             }
         }
@@ -697,11 +742,30 @@ impl Store {
         };
         save_old("README.md")?;
         write(&self.root.join("nodes/README.md"), include_str!("../template/nodes.md"))?;
+        let mut speakers: BTreeMap<String, String> =
+            nodes.iter().filter(|n| n.kind == SPEAKER).map(|n| (n.title.clone(), n.id.clone())).collect();
         for (node, astray) in old {
             save_old(&format!("{}.md", node.id))?;
             let mut node = node.clone();
             if astray {
                 node.fixed = Some(self.whole_issue(node.fixed.as_deref().unwrap_or_default())?.id);
+            }
+            if is_nameless(&node) {
+                let name = node.fields.remove("who").unwrap_or_default();
+                let id = match speakers.get(&name) {
+                    Some(id) => id.clone(),
+                    None => {
+                        let mut speaker = Node { id: self.next_id(), kind: SPEAKER.into(), title: name.clone(), ..Default::default() };
+                        speaker.fields.insert("added".into(), today());
+                        if is_organization(&name) {
+                            speaker.fields.insert("type".into(), SPEAKER_TYPES[0].into());
+                        }
+                        self.save(&speaker)?;
+                        speakers.insert(name, speaker.id.clone());
+                        speaker.id
+                    }
+                };
+                node.refs.insert(0, Ref { label: SPEAKER.into(), to: id });
             }
             self.save(&node)?;
         }
@@ -737,8 +801,14 @@ impl Store {
         if is_mine(&node) && (patch.title.is_some() || patch.body.is_some()) {
             return Err("前の意見は書き直さず、新しい版を足してください".into());
         }
-        if patch.fields.get("who").is_some_and(|w| is_mine(&node) || one_line(w) == ME) {
-            return Err("自分の意見と、ほかの人の意見は、入れ替えられません".into());
+        if node.kind == OPINION && patch.fields.contains_key("who") {
+            return Err("だれの意見かは書き換えられません。発言者をつなぎ直してください".into());
+        }
+        if node.kind == SPEAKER && let Some(title) = &patch.title {
+            let title = one_line(title);
+            if let Some(same) = self.nodes(&mut vec![])?.into_iter().find(|n| n.kind == SPEAKER && n.id != id && n.title == title) {
+                return Err(format!("同じ名前の発言者があります: {} {}", same.id, same.title));
+            }
         }
         if let Some(title) = &patch.title {
             node.title = one_line(title);
@@ -772,6 +842,10 @@ impl Store {
         if node.refs.iter().any(|r| r.to == to) {
             return Err("もうつながっています".into());
         }
+        // 1つの意見の発言者は1人だけなので、前の発言者と入れ替える
+        if r.label == SPEAKER {
+            node.refs.retain(|r| r.label != SPEAKER);
+        }
         node.refs.push(r);
         self.save(&node)
     }
@@ -782,7 +856,7 @@ impl Store {
         let mut node = self.node(from)?;
         let gone: Vec<Ref> = node.refs.extract_if(.., |r| r.to == to).collect();
         let Some(gone) = gone.first() else { return Err("つながっていません".into()) };
-        let needed = matches!((node.kind.as_str(), gone.label.as_str()), (INFO, FROM) | (OPINION, BASIS)) && !is_mine(&node);
+        let needed = matches!((node.kind.as_str(), gone.label.as_str()), (INFO, FROM) | (OPINION, BASIS | SPEAKER)) && !is_mine(&node);
         if needed && !node.refs.iter().any(|r| r.label == gone.label) {
             return Err(format!("{}は1つ以上必要です。先に別のものを加えてください", gone.label));
         }
@@ -794,6 +868,10 @@ impl Store {
         let _lock = self.lock()?;
         self.path(id)?;
         let nodes = self.nodes(&mut vec![])?;
+        let spoken = nodes.iter().filter(|n| speaker_of(n) == Some(id)).count();
+        if spoken > 0 {
+            return Err(format!("この発言者の意見が{spoken}件あります。先に別の発言者につなぎ直すか、意見を消してください"));
+        }
         // トピックには争点が、争点には意見が固定されている
         let mut gone = vec![id.to_string()];
         let mut at = 0;

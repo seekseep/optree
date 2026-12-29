@@ -27,7 +27,8 @@ function branch(graph: Graph, node: Node, above: Set<string>, open = false): Bra
 function children(graph: Graph, node: Node, above: Set<string>): Branch[] {
   if (node.kind === 'トピック') return graph.issues(node.id).map((n) => branch(graph, n, above, true))
   if (node.kind === '争点') return [...graph.opinions(node.id).slice(-1).map((n) => branch(graph, n, above)), ...answers(graph, node, above)]
-  return graph.to(node).filter((n) => !above.has(n.id)).map((n) => branch(graph, n, above))
+  // 発言者は意見の名前として出ているので、枝にはしない
+  return graph.to(node).filter((n) => n.kind !== '発言者' && !above.has(n.id)).map((n) => branch(graph, n, above))
 }
 
 /** 争点への、ほかの人や団体の意見。同じ答えをまとめる */
