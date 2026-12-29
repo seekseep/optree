@@ -23,13 +23,12 @@ pub const TOPIC: &str = "トピック";
 pub const ISSUE: &str = "争点";
 /// 争点への答え。ほかの人の意見は発言者を1人だけ参照し、利用者自身の意見は who に「自分」と書く
 pub const OPINION: &str = "意見";
-/// 意見を言った組織か人。同じ発言者は1つだけにし、いくつの意見からでも参照する
+/// 意見を言った人や団体。同じ発言者は1つだけにし、いくつの意見からでも参照する
 pub const SPEAKER: &str = "発言者";
 /// 意見を支える事実や主張。出どころの情報源を必ず持つ
 pub const INFO: &str = "根拠";
 pub const SOURCE: &str = "情報源";
 pub const KINDS: [&str; 6] = [TOPIC, ISSUE, OPINION, SPEAKER, INFO, SOURCE];
-pub const SPEAKER_TYPES: [&str; 2] = ["組織", "人"];
 
 /// 利用者自身の意見の who
 pub const ME: &str = "自分";
@@ -263,14 +262,6 @@ fn is_nameless(node: &Node) -> bool {
     node.kind == OPINION && !is_mine(node) && node.fields.contains_key("who") && speaker_of(node).is_none()
 }
 
-/// 名前だけで組織と分かるか。いくつかの名前を並べたものや、説明の付いたものは決めつけない
-fn is_organization(name: &str) -> bool {
-    const ENDS: [&str; 16] =
-        ["党", "会", "省", "庁", "府", "県", "市", "町", "村", "区", "連合", "連盟", "組合", "機構", "会議所", "新選組"];
-    // 「〇〇の会」の「の」は、説明ではなく名前の一部
-    !name.trim_end_matches("の会").contains(['、', '・', ',', '(', '(', 'の', 'と']) && ENDS.iter().any(|e| name.ends_with(e))
-}
-
 fn parse(id: &str, text: &str) -> Result<Node> {
     let rest = text.strip_prefix("---\n").ok_or("前書きがありません")?;
     let (head, body) = rest.split_once("\n---\n").or_else(|| Some((rest.strip_suffix("\n---")?, ""))).ok_or("前書きが閉じていません")?;
@@ -421,8 +412,6 @@ fn check(node: &Node) -> Result<()> {
             one_of(get("reliability"), &RELIABILITIES, "信頼度")
         }
         SPEAKER if node.title == ME => Err("利用者自身は、発言者に加えません".into()),
-        // 前のデータから移した発言者は、組織か人かが分からないことがある
-        SPEAKER if !get("type").is_empty() => one_of(get("type"), &SPEAKER_TYPES, "発言者の種別"),
         SOURCE => {
             required(get("url"), "URL")?;
             required(get("category"), "分類")?;
@@ -630,7 +619,6 @@ impl Store {
                 }
             }
             SPEAKER => {
-                one_of(node.fields.get("type").map(String::as_str).unwrap_or_default(), &SPEAKER_TYPES, "発言者の種別")?;
                 if let Some(same) = self.nodes(&mut vec![])?.into_iter().find(|n| n.kind == SPEAKER && n.title == node.title) {
                     return Err(format!("同じ名前の発言者があります: {} {}", same.id, same.title));
                 }
@@ -757,9 +745,6 @@ impl Store {
                     None => {
                         let mut speaker = Node { id: self.next_id(), kind: SPEAKER.into(), title: name.clone(), ..Default::default() };
                         speaker.fields.insert("added".into(), today());
-                        if is_organization(&name) {
-                            speaker.fields.insert("type".into(), SPEAKER_TYPES[0].into());
-                        }
                         self.save(&speaker)?;
                         speakers.insert(name, speaker.id.clone());
                         speaker.id

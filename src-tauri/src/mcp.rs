@@ -38,13 +38,11 @@ fn tool(name: &str, description: &str, read_only: bool, properties: Value, requi
 fn tools() -> Vec<Value> {
     let kinds = choice(&KINDS);
     let types = choice(&TYPES);
-    let speakers = choice(&SPEAKER_TYPES);
-    let any_type = choice(&[&TYPES[..], &SPEAKER_TYPES[..]].concat());
     let levels = choice(&RELIABILITIES);
     let ids = |d: &str| json!({ "type": "array", "items": { "type": "string" }, "description": d });
     vec![
         tool("search", "ノード(トピック、争点、意見、発言者、根拠、情報源)を検索する。textを空にすると絞り込みだけで一覧を返す", true,
-            json!({ "text": text("探す言葉。空白で区切るとすべてを含むもの"), "kind": kinds, "type": any_type, "reliability": levels,
+            json!({ "text": text("探す言葉。空白で区切るとすべてを含むもの"), "kind": kinds, "type": types, "reliability": levels,
                     "near": text("このノードと直接つながるものだけにする。N001 など"), "limit": { "type": "integer" } }), &["text"]),
         tool("get", "ノード1件の全文、参照しているノード、参照されているノード、ハイライトを返す", true,
             json!({ "id": text("N001 など") }), &["id"]),
@@ -91,9 +89,9 @@ fn tools() -> Vec<Value> {
                     "title": text("題名"), "body": text("内容と、読むときの注意(md)"), "date": text("発表や出来事の日"),
                     "url": text("原本のURL") }),
             &["topic", "type", "reliability", "source", "title", "body", "date", "url"]),
-        tool("add_speaker", "意見を言った組織か人を加える。先に search で調べ、もうあればそれを使う。党と、その党の議員個人は別の発言者にする", false,
-            json!({ "title": text("名前。組織は正式な名前、人は氏名"), "type": speakers,
-                    "body": text("どんな組織や人か(短く)。立場や評価は書かない"), "url": text("公式のページ") }), &["title", "type"]),
+        tool("add_speaker", "意見を言った人や団体を加える。先に search で調べ、もうあればそれを使う。党と、その党の議員個人は別の発言者にする", false,
+            json!({ "title": text("名前。団体は正式な名前、人は氏名"),
+                    "body": text("どんな人や団体か(短く)。立場や評価は書かない"), "url": text("公式のページ") }), &["title"]),
         tool("add_opinion", "争点に、利用者ではない人や団体の意見を加える。本人や団体の発表で確かめたものだけを書く。同じ発言者が別の争点でも答えていれば、意見は争点ごとに別々に加え、発言者は同じ番号を使う", false,
             json!({ "issue": text("争点の番号。トピック全体への賛否なら、トピックの番号"), "speaker": text("発言者の番号。1つだけ。何人かの共同の発言なら、それぞれの意見に分ける"),
                     "title": text("問いへの答え(短く)。同じ答えの人や団体は同じ言葉にする"), "body": text("主な理由"),
@@ -102,7 +100,7 @@ fn tools() -> Vec<Value> {
             json!({ "ids": ids("移す意見の番号"), "issue": text("移す先の争点の番号") }), &["ids", "issue"]),
         tool("update", "ノードの題名、本文、項目を直す。自分の意見は直せない", false,
             json!({ "id": text("N001 など"), "title": text("題名"), "body": text("本文の全体(md)。一部だけでも全体を書く"),
-                    "type": any_type, "reliability": levels, "next": text("次の動き"), "date": text("日付"), "url": text("URL") }), &["id"]),
+                    "type": types, "reliability": levels, "next": text("次の動き"), "date": text("日付"), "url": text("URL") }), &["id"]),
         tool("link", "あるノードから、もうあるノードを参照する。同じ根拠をいくつかの意見で使うときは、写しを作らずにこれを使う。意見から発言者をつなぐと、前の発言者と入れ替わる", false,
             json!({ "from": text("指す側の番号"), "to": text("指される側の番号") }), &["from", "to"]),
         tool("unlink", "参照を外す。ノードは残る", false,
@@ -209,7 +207,7 @@ impl Server {
                 self.insert(INFO, &arguments, info, vec![field(&arguments, "source")?], "topic")?
             }
             "add_source" => self.add(SOURCE, &arguments, &["url", "provides", "reliability", "category"], vec![], "parent")?,
-            "add_speaker" => self.add(SPEAKER, &arguments, &["type", "url"], vec![], "parent")?,
+            "add_speaker" => self.add(SPEAKER, &arguments, &["url"], vec![], "parent")?,
             "add_opinion" => {
                 let mut refs = vec![field(&arguments, "speaker")?];
                 refs.extend(list(&arguments, "refs"));

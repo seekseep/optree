@@ -14,7 +14,7 @@ const LISTS = {
   },
   発言者: {
     user: '意見', empty: '発言者はまだありません。争点への意見を探すと、ここに並びます。',
-    columns: [{ key: 'title', label: '名前' }, { key: 'type', label: '種別' }, { key: 'used', label: '意見' }],
+    columns: [{ key: 'title', label: '名前' }, { key: 'used', label: '意見' }],
   },
 } as const
 type Kind = keyof typeof LISTS

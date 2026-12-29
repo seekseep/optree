@@ -33,7 +33,6 @@ export type Candidate = {
   picked: boolean
   official: string; url: string
 }
-export const SPEAKER_TYPES = ['組織', '人']
 export type Snapshot = {
   root: string
   /** 開いたときに、前の形のデータを直したか */

@@ -33,8 +33,8 @@ fn other(refs: &[&str], topic: &str) -> NewNode {
     node(OPINION, "賛成", &[], refs, topic)
 }
 
-fn speaker(name: &str, kind: &str) -> NewNode {
-    node(SPEAKER, name, &[("type", kind)], &[], "")
+fn speaker(name: &str) -> NewNode {
+    node(SPEAKER, name, &[], &[], "")
 }
 
 fn to(node: &Node) -> Vec<(&str, &str)> {
@@ -90,7 +90,7 @@ fn rejects_bad_input() {
 fn fixed_nodes_stay_in_one_place() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
-    assert_eq!(store.add_node(&speaker("甲会", "組織")).unwrap(), "N004");
+    assert_eq!(store.add_node(&speaker("甲会")).unwrap(), "N004");
     assert!(store.add_node(&other(&["N004"], "N001")).unwrap_err().contains("根拠"));
     assert!(store.add_node(&other(&["N004", "N003"], "N003")).unwrap_err().contains("争点"));
     assert_eq!(store.add_node(&node(ISSUE, "広げるか", &[], &[], "N001")).unwrap(), "N005");
@@ -119,7 +119,7 @@ fn fixed_nodes_stay_in_one_place() {
 fn removing_moves_to_trash() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
-    store.add_node(&speaker("甲会", "組織")).unwrap();
+    store.add_node(&speaker("甲会")).unwrap();
     store.add_node(&other(&["N004", "N003"], "N001")).unwrap();
     assert!(store.remove_node("N004").unwrap_err().contains("1件"));
     assert_eq!(store.remove_node("N001").unwrap(), ["N001", "N005", "N006"]);
@@ -164,7 +164,7 @@ fn keeps_every_version_of_opinions() {
     assert_eq!(store.node("N006").unwrap().fixed.as_deref(), Some("N004"));
     // だれの意見かで見分け、入れ替えられない
     assert!(is_mine(&opinion));
-    store.add_node(&speaker("甲会", "組織")).unwrap();
+    store.add_node(&speaker("甲会")).unwrap();
     assert!(store.link("N005", "N007").is_err());
     assert!(store.update_node("N005", &patch("who", "甲会")).is_err());
 }
@@ -173,12 +173,11 @@ fn keeps_every_version_of_opinions() {
 fn opinions_share_speakers() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
-    assert!(store.add_node(&speaker("甲会", "党")).is_err());
-    assert!(store.add_node(&speaker("自分", "人")).is_err());
-    for (name, kind) in [("甲会", "組織"), ("見本 花子", "人")] {
-        store.add_node(&speaker(name, kind)).unwrap();
+    assert!(store.add_node(&speaker("自分")).is_err());
+    for name in ["甲会", "見本 花子"] {
+        store.add_node(&speaker(name)).unwrap();
     }
-    assert!(store.add_node(&speaker("甲会", "組織")).unwrap_err().contains("N004"));
+    assert!(store.add_node(&speaker("甲会")).unwrap_err().contains("N004"));
     assert!(store.update_node("N005", &NodePatch { title: Some("甲会".into()), ..Default::default() }).is_err());
     assert!(store.add_node(&other(&["N003"], "N001")).unwrap_err().contains("発言者"));
     assert!(store.add_node(&other(&["N003", "N004", "N005"], "N001")).unwrap_err().contains("1つだけ"));
@@ -414,7 +413,7 @@ fn renews_old_kinds() {
     assert_eq!((is_mine(&snap.nodes[3]), is_mine(&snap.nodes[4])), (false, true));
     assert!(fs::read_to_string(store.root().join("nodes/N005.md")).unwrap().contains("kind: 意見\ntitle: 賛成\nfixed: N006\nwho: 自分\n"));
     let speaker = &snap.nodes[6];
-    assert_eq!((speaker.title.as_str(), speaker.fields["type"].as_str(), snap.nodes[3].fields["who"].as_str()), ("甲会", "組織", "甲会"));
+    assert_eq!((speaker.title.as_str(), snap.nodes[3].fields["who"].as_str()), ("甲会", "甲会"));
     assert_eq!(to(&store.node("N004").unwrap()), [("発言者", "N007"), ("根拠", "N003")]);
     for id in ["N004", "N005"] {
         assert_eq!(store.node(id).unwrap().fixed.as_deref(), Some("N006"));

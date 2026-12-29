@@ -8,7 +8,7 @@ import { Markdown } from '@/components/markdown'
 import { Choice, KindIcon, NodeRow, Reliability } from '@/components/parts'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { api, RELIABILITIES, SPEAKER_TYPES, TYPES, type Node } from '@/lib/api'
+import { api, RELIABILITIES, TYPES, type Node } from '@/lib/api'
 import { isMine, nameOf } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 
@@ -150,7 +150,6 @@ export function NodeView({ node }: { node: Node }) {
           {(node.kind === '情報源' || node.kind === '発言者') && url && <Button size="sm" variant="outline" onClick={() => openUrl(url)}><ExternalLinkIcon />{node.kind === '発言者' ? '公式のページ' : 'ブラウザで開く'}</Button>}
           {(node.kind === 'トピック' || node.kind === '争点' || node.refs.length > 0) && node.kind !== '発言者' && <Button size="sm" variant="outline" onClick={() => go({ name: 'tree', id: node.id })}><ListTreeIcon />ツリーで見る</Button>}
           {speaker && <Button size="sm" variant="outline" onClick={() => go({ name: 'node', id: speaker.id })}><KindIcon node={speaker} />{speaker.title}</Button>}
-          {node.kind === '発言者' && <Choice label="組織か人か" value={type} onChange={(v) => set('type', v)} options={SPEAKER_TYPES.map((v) => ({ value: v, label: v }))} />}
           {node.kind === '根拠' && <>
             <Choice label="区別" value={type} onChange={(v) => set('type', v)} options={TYPES.map((v) => ({ value: v, label: v }))} />
             {type !== 'まとめ' && <Choice label="信頼度" value={reliability} onChange={(v) => set('reliability', v)} options={RELIABILITIES.map((v) => ({ value: v, label: `信頼度${v}` }))} />}
