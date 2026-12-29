@@ -29,8 +29,8 @@ fn item(title: &str, body: &str) -> NewNode {
 }
 
 /// 争点の番号を渡す。トピックの番号なら、全体についての争点に入る
-fn position(who: &str, refs: &[&str], topic: &str) -> NewNode {
-    node(POSITION, "賛成", &[("who", who)], refs, topic)
+fn other(who: &str, refs: &[&str], topic: &str) -> NewNode {
+    node(OPINION, "賛成", &[("who", who)], refs, topic)
 }
 
 fn to(node: &Node) -> Vec<(&str, &str)> {
@@ -86,11 +86,11 @@ fn rejects_bad_input() {
 fn fixed_nodes_stay_in_one_place() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
-    assert!(store.add_node(&position("甲会", &[], "N001")).unwrap_err().contains("根拠"));
-    assert!(store.add_node(&position("甲会", &["N003"], "N003")).unwrap_err().contains("争点"));
+    assert!(store.add_node(&other("甲会", &[], "N001")).unwrap_err().contains("根拠"));
+    assert!(store.add_node(&other("甲会", &["N003"], "N003")).unwrap_err().contains("争点"));
     assert_eq!(store.add_node(&node(ISSUE, "広げるか", &[], &[], "N001")).unwrap(), "N004");
     assert!(store.add_node(&node(ISSUE, "x", &[], &[], "N004")).is_err());
-    assert_eq!(store.add_node(&position("甲会", &["N003"], "N004")).unwrap(), "N005");
+    assert_eq!(store.add_node(&other("甲会", &["N003"], "N004")).unwrap(), "N005");
     let fixed = store.node("N005").unwrap();
     assert_eq!((fixed.fixed.as_deref(), to(&fixed)), (Some("N004"), vec![("根拠", "N003")]));
     // 固定のノードは、ほかの場所から参照できない
@@ -104,6 +104,8 @@ fn fixed_nodes_stay_in_one_place() {
     store.link("N006", "N003").unwrap();
     assert!(store.link("N006", "N003").is_err());
     assert!(store.link("N006", "N006").is_err());
+    assert!(store.link("N006", "N001").unwrap_err().contains("トピック"));
+    assert!(store.add_node(&node(TOPIC, "下", &[], &[], "N001")).is_err());
     store.unlink("N006", "N003").unwrap();
     assert_eq!(store.node("N006").unwrap().refs, []);
 }
@@ -112,7 +114,7 @@ fn fixed_nodes_stay_in_one_place() {
 fn removing_moves_to_trash() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
-    store.add_node(&position("甲会", &["N003"], "N001")).unwrap();
+    store.add_node(&other("甲会", &["N003"], "N001")).unwrap();
     assert_eq!(store.remove_node("N001").unwrap(), ["N001", "N004", "N005"]);
     assert!(store.root().join("trash/N005.md").is_file());
     assert_eq!(store.remove_node("N002").unwrap(), ["N002"]);
@@ -153,6 +155,12 @@ fn keeps_every_version_of_opinions() {
     let whole = store.node("N004").unwrap();
     assert_eq!((whole.kind.as_str(), whole.title.as_str(), whole.fixed.as_deref()), (ISSUE, WHOLE, Some("N001")));
     assert_eq!(store.node("N006").unwrap().fixed.as_deref(), Some("N004"));
+    // だれの意見かで見分け、入れ替えられない
+    assert!(is_mine(&opinion));
+    assert!(store.add_node(&other("自分", &["N003"], "N004")).is_err());
+    store.add_node(&other("甲会", &["N003"], "N004")).unwrap();
+    assert!(store.update_node("N007", &patch("who", "自分")).is_err());
+    assert!(store.update_node("N005", &patch("who", "甲会")).is_err());
 }
 
 #[test]
@@ -232,9 +240,10 @@ fn moves_old_folders_to_nodes() {
     let snap = store.snapshot().unwrap();
     assert!(snap.problems.is_empty(), "{:?}", snap.problems);
     let kinds: Vec<_> = snap.nodes.iter().map(|n| n.kind.as_str()).collect();
-    assert_eq!(kinds, [TOPIC, SOURCE, INFO, INFO, POSITION, OPINION, ISSUE]);
+    assert_eq!(kinds, [TOPIC, SOURCE, INFO, INFO, OPINION, OPINION, ISSUE]);
+    assert!(is_mine(&snap.nodes[5]));
     assert_eq!((snap.migrated, snap.nodes[6].fixed.as_deref()), (Some("folder"), Some("N001")));
-    assert!(!dir.path().join("nodes-before-issues").exists());
+    assert!(!dir.path().join("nodes-before-opinions").exists());
     assert_eq!(snap.nodes[5].body, "よい\n\n## 理由\n\nN003のため");
     assert_eq!(snap.nodes[0].body, "N003と[N003](N003.md)、[立場](N004.md)、一覧、https://example.com/D001");
     assert_eq!(to(&snap.nodes[0]), [("枝", "N003"), ("枝", "N004")]);
@@ -343,21 +352,26 @@ fn keeps_preferences() {
 }
 
 #[test]
-fn moves_positions_under_issues() {
+fn renews_old_kinds() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
     // 争点が無かったころのファイル
     let old = "---\nid: N004\nkind: 立場\ntitle: 賛成\nfixed: N001\nwho: 甲会\nrefs:\n  根拠: [N003]\n---\n\n緑\n";
     fs::write(store.root().join("nodes/N004.md"), old).unwrap();
-    fs::write(store.root().join("nodes/N005.md"), old.replace("N004", "N005").replace("立場", "自分の意見")).unwrap();
+    fs::write(store.root().join("nodes/N005.md"), old.replace("N004", "N005").replace("立場", "自分の意見").replace("who: 甲会\n", "")).unwrap();
+    let info = fs::read_to_string(store.root().join("nodes/N003.md")).unwrap().replace("kind: 根拠", "kind: 情報");
+    fs::write(store.root().join("nodes/N003.md"), info).unwrap();
     let store = Store::open(store.root()).unwrap();
     let snap = store.snapshot().unwrap();
     assert!(snap.problems.is_empty(), "{:?}", snap.problems);
-    assert_eq!((snap.migrated, snap.nodes[5].title.as_str(), snap.nodes.len()), (Some("issues"), WHOLE, 6));
+    assert_eq!((snap.migrated, snap.nodes[5].title.as_str(), snap.nodes.len()), (Some("kinds"), WHOLE, 6));
+    assert_eq!(["N003", "N004", "N005"].map(|id| store.node(id).unwrap().kind), [INFO, OPINION, OPINION]);
+    assert_eq!((is_mine(&snap.nodes[3]), is_mine(&snap.nodes[4])), (false, true));
+    assert!(fs::read_to_string(store.root().join("nodes/N005.md")).unwrap().contains("kind: 意見\ntitle: 賛成\nfixed: N006\nwho: 自分\n"));
     for id in ["N004", "N005"] {
         assert_eq!(store.node(id).unwrap().fixed.as_deref(), Some("N006"));
     }
-    assert_eq!(fs::read_to_string(store.root().join("nodes-before-issues/N004.md")).unwrap(), old);
+    assert_eq!(fs::read_to_string(store.root().join("nodes-before-opinions/N004.md")).unwrap(), old);
     assert_eq!(Store::open(store.root()).unwrap().snapshot().unwrap().migrated, None);
 
     assert_eq!(store.add_node(&node(ISSUE, "広げるか", &[], &["N003"], "N001")).unwrap(), "N007");
@@ -368,4 +382,28 @@ fn moves_positions_under_issues() {
     store.add_node(&node(TOPIC, "別", &[], &[], "")).unwrap();
     store.add_node(&node(ISSUE, "x", &[], &[], "N008")).unwrap();
     assert!(store.move_to_issue(&["N004".into()], "N009").unwrap_err().contains("別のトピック"));
+}
+
+#[test]
+fn keeps_profile_and_candidates_apart() {
+    use optree_lib::candidates::Candidate;
+    let (_dir, store) = sample();
+    let items = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    store.set_profile(&items(&[("area", "見本市"), ("age", "30代")])).unwrap();
+    let text = store.set_profile(&items(&[("age", ""), ("work", "会社\n勤め")])).unwrap();
+    assert!(text.ends_with("\n\n- 投票できる所: 見本市\n- 仕事: 会社 勤め\n"), "{text}");
+    assert!(store.set_profile(&items(&[("party", "x")])).is_err());
+    assert!(store.write_profile("x", "古い").is_err());
+    let snap = store.snapshot().unwrap();
+    assert!(snap.profile && !serde_json::to_string(&snap).unwrap().contains("勤め"));
+    store.set_profile(&items(&[("area", ""), ("work", "")])).unwrap();
+    assert!(!store.root().join("profile.md").exists());
+
+    let item = |title: &str, date: &str| Candidate {
+        title: title.into(), date: date.into(), decides: "a|b\\".into(), place: "国".into(), url: "https://example.com/".into(), picked: true, ..Default::default()
+    };
+    assert!(store.set_candidates(&[item("x", "来月")]).is_err());
+    let [none, late, soon] = [item("無い", ""), item("後", "2027-02-01"), item("先", "2027-01-31")];
+    store.set_candidates(&[none.clone(), late.clone(), soon.clone()]).unwrap();
+    assert_eq!(store.snapshot().unwrap().candidates, [soon, late, none]);
 }

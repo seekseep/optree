@@ -1,19 +1,19 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export const KINDS = ['トピック', '争点', '情報', '情報源', '立場', '自分の意見'] as const
+export const KINDS = ['トピック', '争点', '意見', '根拠', '情報源'] as const
 export type Kind = (typeof KINDS)[number]
 export const TYPES = ['事実', '数値', '主張', '感情', '歴史', '文化・宗教', 'まとめ'] as const
 export const RELIABILITIES = ['A', 'B', 'C'] as const
 export const RELIABILITY_HELP: Record<string, string> = {
   A: '当事者や公的機関の一次資料',
   B: '出どころの分かる報道、研究、記録',
-  C: '出どころを確かめきれない情報',
+  C: '出どころを確かめきれないもの',
 }
 
 export type Ref = { label: string; to: string }
 export type Node = {
   id: string; kind: Kind; title: string; body: string
-  /** 争点が属するトピックか、立場と自分の意見が属する争点。普通のノードには無い */
+  /** 争点が属するトピックか、意見が属する争点。普通のノードには無い */
   fixed: string | null
   refs: Ref[]
   fields: Partial<Record<string, string>>
@@ -26,11 +26,21 @@ export type Highlight = {
 }
 /** 魚拓。残したときのページの写し */
 export type Capture = { item: string; path: string; date: string; url: string }
+/** トピックの候補。公式の一覧から集めたもの */
+export type Candidate = {
+  title: string; decides: string; place: string; stage: string; date: string; reason: string
+  /** はじめに見せるもの */
+  picked: boolean
+  official: string; url: string
+}
 export type Snapshot = {
   root: string
   /** 開いたときに、前の形のデータを直したか */
-  migrated: 'folder' | 'issues' | null
-  nodes: Node[]; highlights: Highlight[]; captures: Capture[]; problems: string[]
+  migrated: 'folder' | 'kinds' | null
+  nodes: Node[]; highlights: Highlight[]; captures: Capture[]; candidates: Candidate[]
+  /** プロフィールを書いてあるか */
+  profile: boolean
+  problems: string[]
 }
 export type Query = { text: string; kind?: Kind; near?: string; limit?: number }
 export type NodePatch = { title?: string; body?: string; base?: string; fields?: Record<string, string>; checked?: boolean }
@@ -71,6 +81,8 @@ export const api = {
   backupSave: () => invoke<void>('backup_save'),
   preferences: () => invoke<string>('preferences'),
   writePreferences: (text: string, base: string) => invoke<void>('write_preferences', { text, base }),
+  profile: () => invoke<string>('profile'),
+  writeProfile: (text: string, base: string) => invoke<void>('write_profile', { text, base }),
   agentRequirements: () => invoke<Requirement[]>('agent_requirements'),
   agentStart: () => invoke<AgentStart>('agent_start'),
   agentSend: (generation: number, line: string) => invoke<void>('agent_send', { generation, line }),

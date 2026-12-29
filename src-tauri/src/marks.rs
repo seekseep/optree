@@ -212,7 +212,7 @@ impl Store {
     }
 
     fn item_exists(&self, id: &str) -> Result<()> {
-        if self.node(id)?.kind == INFO { Ok(()) } else { Err(format!("{id} は情報ではありません")) }
+        if self.node(id)?.kind == INFO { Ok(()) } else { Err(format!("{id} は根拠ではありません")) }
     }
 
     /// 同じページを同じ本文で残した写し

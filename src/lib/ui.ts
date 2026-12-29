@@ -2,13 +2,15 @@ import { createContext, useContext } from 'react'
 import type { Snapshot } from './api'
 import type { Graph } from './graph'
 
-/** メインに出すもの。ツリー(idが無ければ全体)か、ノードの中身か、情報の原本 */
+/** メインに出すもの。ツリー(idが無ければ全体)か、ノードの中身か、根拠の原本 */
 export type View =
   | { name: 'tree'; id?: string }
   | { name: 'node'; id: string }
   | { name: 'original'; id: string }
   /** 情報源の一覧 */
   | { name: 'library' }
+  /** トピックの候補 */
+  | { name: 'candidates' }
   | { name: 'settings' }
 
 export type Ui = {

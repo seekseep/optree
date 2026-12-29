@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod backup;
 pub mod browser;
+pub mod candidates;
 pub mod index;
 pub mod legacy;
 pub mod marks;
@@ -283,6 +284,16 @@ fn write_preferences(state: State<App>, text: String, base: String) -> Result<()
 }
 
 #[tauri::command(async)]
+fn profile(state: State<App>) -> Result<String> {
+    state.store()?.profile()
+}
+
+#[tauri::command(async)]
+fn write_profile(state: State<App>, text: String, base: String) -> Result<()> {
+    state.store()?.write_profile(&text, &base)
+}
+
+#[tauri::command(async)]
 fn agent_requirements() -> Vec<agent::Requirement> {
     agent::requirements()
 }
@@ -362,7 +373,7 @@ pub fn run() {
             remove_node, link_nodes, unlink_nodes, add_opinion, attach_image, browser_open, browser_place,
             browser_step, browser_close, browser_fit, browser_paint, browser_reveal, capture_save, capture_open,
             add_highlight, update_highlight, remove_highlight, backup_status, backup_connect, backup_save, preferences,
-            write_preferences, agent_requirements, agent_start, agent_send, agent_stop
+            write_preferences, profile, write_profile, agent_requirements, agent_start, agent_send, agent_stop
         ])
         .build(tauri::generate_context!())
         .expect("optreeを起動できません");

@@ -9,30 +9,35 @@ import { Textarea } from '@/components/ui/textarea'
 import { api, type BackupStatus, type Requirement, type Snapshot } from '@/lib/api'
 import { useUi } from '@/lib/ui'
 
-/** Claudeへの好み。チャットで頼んでも、ここで直しても、同じファイルに残る */
-function Preferences({ onSaved }: { onSaved: (text: string) => void }) {
+/** データフォルダの1つのファイルを、文章のまま読み書きする欄 */
+function Notes({ title, help, placeholder, load, store, onSaved }: {
+  title: string; help: string; placeholder: string
+  load: () => Promise<string>
+  store: (text: string, base: string) => Promise<void>
+  onSaved: (text: string) => void
+}) {
   const { snapshot } = useUi()
   const [saved, setSaved] = useState('')
   // 編集を始めたときの中身と、書きかけの文
   const [edit, setEdit] = useState<{ base: string; text: string } | null>(null)
-  useEffect(() => { void api.preferences().then(setSaved, (e) => toast.error(String(e))) }, [snapshot])
+  useEffect(() => { void load().then(setSaved, (e) => toast.error(String(e))) }, [load, snapshot])
   const save = async () => {
     if (!edit) return
     try {
-      await api.writePreferences(edit.text, edit.base)
+      await store(edit.text, edit.base)
       setSaved(edit.text)
       setEdit(null)
       onSaved(edit.text)
-      toast.success('好みを保存しました')
+      toast.success(`${title}を保存しました`)
     } catch (e) {
       toast.error(String(e))
     }
   }
   return (
     <section>
-      <h2 className="font-semibold">Claudeへの好み</h2>
-      <p className="text-muted-foreground mt-1 leading-6">話し方や長さの好みです。チャットで「これからは〇〇して」と頼んでも残せます。</p>
-      <Textarea aria-label="Claudeへの好み" className="mt-3 min-h-28" placeholder="例: 数字には、いつの数字かを添える" value={edit?.text ?? saved}
+      <h2 className="font-semibold">{title}</h2>
+      <p className="text-muted-foreground mt-1 leading-6">{help}</p>
+      <Textarea aria-label={title} className="mt-3 min-h-28" placeholder={placeholder} value={edit?.text ?? saved}
         onChange={(e) => setEdit({ base: edit?.base ?? saved, text: e.target.value })} />
       {edit && edit.text !== edit.base && (
         <div className="mt-3 flex gap-2">
@@ -44,7 +49,7 @@ function Preferences({ onSaved }: { onSaved: (text: string) => void }) {
   )
 }
 
-export function SettingsView({ onOpen, onPreferences }: { onOpen: (open: () => Promise<Snapshot>) => void; onPreferences: (text: string) => void }) {
+export function SettingsView({ onOpen, onChanged }: { onOpen: (open: () => Promise<Snapshot>) => void; onChanged: (what: string, text: string) => void }) {
   const { snapshot } = useUi()
   const [status, setStatus] = useState<BackupStatus | null>(null)
   const [tools, setTools] = useState<Requirement[] | null>(null)
@@ -79,11 +84,14 @@ export function SettingsView({ onOpen, onPreferences }: { onOpen: (open: () => P
           <p className="text-muted-foreground mt-1 break-all">{snapshot.root}</p>
           <Button size="sm" variant="outline" className="mt-3" onClick={change}>別のフォルダを開く</Button>
         </section>
-        <Preferences onSaved={onPreferences} />
+        <Notes title="プロフィール" placeholder="例: - 投票できる所: 札幌市" load={api.profile} store={api.writeProfile} onSaved={(text) => onChanged('プロフィール', text)}
+          help="トピックの候補を選ぶときに、会話と一緒にClaudeに送ります。GitHubのバックアップには送りません。空にして保存すると消えます。" />
+        <Notes title="Claudeへの好み" placeholder="例: 数字には、いつの数字かを添える" load={api.preferences} store={api.writePreferences} onSaved={(text) => onChanged('好み', text)}
+          help="話し方や長さの好みです。チャットで「これからは〇〇して」と頼んでも残せます。" />
         <section>
           <h2 className="font-semibold">GitHubへのバックアップ</h2>
           <p className="text-muted-foreground mt-1 leading-6">
-            自分の意見を含むすべてのデータを、非公開のリポジトリへ送ります。公開リポジトリには送りません。
+            自分の意見を含むデータを、非公開のリポジトリへ送ります。公開リポジトリには送りません。プロフィールとトピックの候補は送りません。
           </p>
           {status?.repo ? (
             <div className="mt-3">

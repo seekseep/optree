@@ -1,17 +1,17 @@
-import { CheckIcon, FileTextIcon, LibraryIcon, NotebookTextIcon, PencilLineIcon, SplitIcon, SproutIcon, UsersIcon } from 'lucide-react'
+import { CheckIcon, FileTextIcon, LibraryIcon, MessageCircleIcon, NotebookTextIcon, PencilLineIcon, SplitIcon, SproutIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { RELIABILITY_HELP, type Node } from '@/lib/api'
-import { countOf, nameOf, WHOLE, type Graph } from '@/lib/graph'
+import { countOf, isMine, nameOf, WHOLE, type Graph } from '@/lib/graph'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/lib/ui'
 
-const ICONS = { トピック: SproutIcon, 争点: SplitIcon, 情報: FileTextIcon, 情報源: LibraryIcon, 立場: UsersIcon, 自分の意見: PencilLineIcon }
+const ICONS = { トピック: SproutIcon, 争点: SplitIcon, 意見: MessageCircleIcon, 根拠: FileTextIcon, 情報源: LibraryIcon }
 
 export function KindIcon({ node, className = 'size-4' }: { node: Node; className?: string }) {
-  const Icon = node.fields.type === 'まとめ' ? NotebookTextIcon : ICONS[node.kind]
+  const Icon = node.fields.type === 'まとめ' ? NotebookTextIcon : isMine(node) ? PencilLineIcon : ICONS[node.kind]
   return <Icon className={cn('text-muted-foreground shrink-0', className)} aria-hidden />
 }
 
@@ -25,13 +25,12 @@ export function hint(graph: Graph, node: Node) {
       return `争点: ${issues.map((i) => i.title).join('、')}`
     }
     case '争点': {
-      const who = graph.stances(node.id).flatMap((s) => s.nodes).filter((n) => n.fields.who).length
-      return [who ? countOf(who, '立場') : '立場はまだありません', graph.opinions(node.id).length > 0 && '自分の意見あり'].filter(Boolean).join('・')
+      const who = graph.answers(node.id).flatMap((s) => s.nodes).filter((n) => n.fields.who).length
+      return [who ? countOf(who, '意見') : '意見はまだありません', graph.opinions(node.id).length > 0 && '自分の意見あり'].filter(Boolean).join('・')
     }
-    case '情報': return [f.type, f.reliability && `信頼度${f.reliability}`, f.date].filter(Boolean).join('・')
+    case '根拠': return [f.type, f.reliability && `信頼度${f.reliability}`, f.date].filter(Boolean).join('・')
     case '情報源': return [f.category, f.reliability && `信頼度${f.reliability}`].filter(Boolean).join('・')
-    case '立場': return f.who ? node.title : (f.status ?? '発表で未確認')
-    case '自分の意見': return f.date ?? ''
+    case '意見': return isMine(node) ? `自分の意見・${f.date ?? ''}` : f.who ? node.title : (f.status ?? '発表で未確認')
   }
 }
 

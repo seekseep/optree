@@ -246,7 +246,7 @@ pub fn migrate(root: &Path) -> Result<()> {
                 count += 1;
                 let body = [note, reason].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n");
                 nodes.push(Node {
-                    id: format!("N{count:03}"), kind: POSITION.into(), title: b.stance.clone(), body: rewrite(&body, Some(&t.id), &ids),
+                    id: format!("N{count:03}"), kind: OPINION.into(), title: b.stance.clone(), body: rewrite(&body, Some(&t.id), &ids),
                     fixed: fixed(&t.id), refs: links(BASIS, found), fields: fields(&[("who", who), ("status", status)]),
                     ..Default::default()
                 });
@@ -270,7 +270,7 @@ pub fn migrate(root: &Path) -> Result<()> {
         nodes.push(Node {
             id: format!("N{count:03}"), kind: OPINION.into(), title: headline(&o.view), body: rewrite(&body, Some(&o.topic), &ids),
             fixed: Some(fixed(&o.topic).ok_or(format!("{}: トピックがありません", o.file))?), refs: links(BASIS, &o.refs),
-            fields: fields(&[("date", &o.date), ("review", &o.next_review)]), ..Default::default()
+            fields: fields(&[("who", ME), ("date", &o.date), ("review", &o.next_review)]), ..Default::default()
         });
     }
 

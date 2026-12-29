@@ -9,6 +9,8 @@ use std::time::Duration;
 
 const REMOTE: &str = "optree-backup";
 const BRANCH: &str = "optree";
+/// 利用者の暮らしの事情が書かれているファイルは送らない
+const SENT: [&str; 4] = ["--", ".", ":(exclude)profile.md", ":(exclude)candidates.md"];
 
 #[derive(Serialize)]
 pub struct Status {
@@ -81,7 +83,7 @@ pub fn status(root: &Path) -> Result<Status> {
     if !is_repo(root) {
         return Ok(Status { repo: None, changes: 0, last: None });
     }
-    let changed = git(root, &["status", "--porcelain", "--untracked-files=all"])?.lines().count();
+    let changed = git(root, &[&["status", "--porcelain", "--untracked-files=all"], &SENT[..]].concat())?.lines().count();
     let tracking = format!("refs/remotes/{REMOTE}/{BRANCH}");
     let waiting = git(root, &["rev-list", "--count", &format!("{tracking}..HEAD")]).ok().and_then(|n| n.trim().parse().ok());
     let last = git(root, &["log", "-1", "--format=%cI", &tracking]).ok().map(|s| s.trim().to_string());
@@ -104,7 +106,7 @@ pub fn connect(root: &Path, input: &str) -> Result<()> {
 }
 
 fn commit(root: &Path) -> Result<()> {
-    git(root, &["add", "-A"])?;
+    git(root, &[&["add", "-A"], &SENT[..]].concat())?;
     if git(root, &["diff", "--cached", "--quiet"]).is_ok() {
         return Ok(());
     }
@@ -188,9 +190,13 @@ mod tests {
         let one = machine("one");
         fs::write(one.join("a.md"), "a\n").unwrap();
         save(&one).unwrap();
+        fs::write(one.join("profile.md"), "x\n").unwrap();
+        fs::write(one.join("candidates.md"), "x\n").unwrap();
         assert_eq!(status(&one).unwrap().changes, 0);
+        save(&one).unwrap();
         let two = dir.path().join("two");
         git(dir.path(), &["clone", "--origin", REMOTE, bare.to_str().unwrap(), two.to_str().unwrap()]).unwrap();
+        assert!(two.join("a.md").exists() && !two.join("profile.md").exists() && !two.join("candidates.md").exists());
         fs::write(two.join("b.md"), "b\n").unwrap();
         save(&two).unwrap();
         fs::write(one.join("c.md"), "c\n").unwrap();

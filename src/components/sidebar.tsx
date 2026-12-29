@@ -1,4 +1,4 @@
-import { LibraryIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
+import { LibraryIcon, ListIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
@@ -30,17 +30,14 @@ function useSearch(ui: Ui | null, text: string) {
   return found
 }
 
-function Topics({ ui, nodes, above, start }: { ui: Ui; nodes: Node[]; above: string[]; start: (view: View) => void }) {
-  return nodes.map((node) => {
+function Topics({ ui, start }: { ui: Ui; start: (view: View) => void }) {
+  return ui.graph.topics().map((node) => {
     const active = 'id' in ui.view && ui.view.id === node.id
-    const below = ui.graph.to(node, '枝').filter((n) => n.kind === 'トピック' && n.id !== node.id && !above.includes(n.id))
     return (
       <li key={node.id}>
-        <button className={item(active)} style={{ paddingLeft: `${0.5 + above.length * 0.9}rem` }} aria-current={active ? 'page' : undefined}
-          onClick={() => start({ name: 'tree', id: node.id })}>
+        <button className={item(active)} aria-current={active ? 'page' : undefined} onClick={() => start({ name: 'tree', id: node.id })}>
           <SproutIcon className="text-muted-foreground size-4 shrink-0" /><span className="truncate" title={node.title}>{node.title}</span>
         </button>
-        {below.length > 0 && <ul><Topics ui={ui} nodes={below} above={[...above, node.id]} start={start} /></ul>}
       </li>
     )
   })
@@ -82,8 +79,13 @@ export function Sidebar({ ui, start, text, setText }: {
             <button className={item(ui.view.name === 'library')} aria-current={ui.view.name === 'library' ? 'page' : undefined} onClick={() => start({ name: 'library' })}>
               <LibraryIcon className="text-muted-foreground size-4" />ライブラリ
             </button>
-            {ui.graph.roots().length > 0 && <h2 className="text-muted-foreground mt-4 px-2 pb-1 text-xs font-medium">トピック</h2>}
-            <ul><Topics ui={ui} nodes={ui.graph.roots()} above={[]} start={start} /></ul>
+            {ui.snapshot.candidates.length > 0 && (
+              <button className={item(ui.view.name === 'candidates')} aria-current={ui.view.name === 'candidates' ? 'page' : undefined} onClick={() => start({ name: 'candidates' })}>
+                <ListIcon className="text-muted-foreground size-4" />トピックの候補
+              </button>
+            )}
+            {ui.graph.topics().length > 0 && <h2 className="text-muted-foreground mt-4 px-2 pb-1 text-xs font-medium">トピック</h2>}
+            <ul><Topics ui={ui} start={start} /></ul>
           </>}
         </div>
         <div className="border-t p-2">

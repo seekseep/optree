@@ -6,7 +6,7 @@ import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 
 const COLUMNS = [
-  { key: 'title', label: '名前' }, { key: 'category', label: '分類' }, { key: 'reliability', label: '信頼度' }, { key: 'used', label: '使っている情報' },
+  { key: 'title', label: '名前' }, { key: 'category', label: '分類' }, { key: 'reliability', label: '信頼度' }, { key: 'used', label: '使っている根拠' },
 ] as const
 type Key = (typeof COLUMNS)[number]['key']
 
@@ -15,7 +15,7 @@ export function LibraryView() {
   const { graph, go } = useUi()
   const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'title', down: false })
   const rows = useMemo(() => {
-    const used = (n: Node) => graph.from(n.id, '情報').length
+    const used = (n: Node) => graph.from(n.id, '根拠').length
     const text = (n: Node) => (sort.key === 'title' ? n.title : (n.fields[sort.key] ?? ''))
     const compare = (a: Node, b: Node) => {
       if (sort.key === 'used') return used(a) - used(b)

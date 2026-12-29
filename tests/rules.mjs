@@ -19,7 +19,7 @@ const put = (path, text) => {
 put('home/.claude/CLAUDE.md', 'HOME_RULE いつも英語で話す')
 put('home/.claude/skills/home-skill/SKILL.md', '---\nname: home-skill\ndescription: HOME_SKILL\n---\n')
 put('home/.claude/settings.json', JSON.stringify({
-  permissions: { defaultMode: process.env.OPTREE_MODE ?? 'bypassPermissions', allow: ['mcp__optree', 'mcp__optree__save_opinion'] }, skipDangerousModePermissionPrompt: true,
+  permissions: { defaultMode: process.env.OPTREE_MODE ?? 'bypassPermissions', allow: ['mcp__optree', 'mcp__optree__save_my_opinion'] }, skipDangerousModePermissionPrompt: true,
 }))
 put('home/CLAUDE.md', 'HOME_RULE 上のフォルダ')
 put('home/.claude/rules/a.md', 'HOME_RULE 規則')
@@ -30,7 +30,7 @@ put('home/tree/nodes/N001.md', '---\nid: N001\nkind: トピック\ntitle: 公園
 const requests = []
 const steps = [
   ['Skill', { skill: 'optree:review-opinion' }],
-  ['mcp__optree__save_opinion', { issue: 'N001', view: '残したい' }],
+  ['mcp__optree__save_my_opinion', { issue: 'N001', view: '残したい' }],
   ['mcp__optree__set_preference', { text: '結論から話す' }],
 ]
 const server = createServer(async (req, res) => {
@@ -38,7 +38,7 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) text += chunk
   if (!req.url.startsWith('/v1/messages') || req.url.includes('count_tokens')) return res.writeHead(404).end('{}')
   const body = JSON.parse(text)
-  const main = body.tools?.some((t) => t.name === 'mcp__optree__save_opinion')
+  const main = body.tools?.some((t) => t.name === 'mcp__optree__save_my_opinion')
   if (main) requests.push(body)
   const step = main && steps.shift()
   const events = [
@@ -102,7 +102,7 @@ chat.subscribe(() => {
   const ask = chat.getState().permission
   if (!ask) return
   asked.push({ tool: ask.tool, kinds: ask.options.map((o) => o.kind) })
-  const kind = ask.tool.endsWith('save_opinion') ? 'reject_once' : 'allow_once'
+  const kind = ask.tool.endsWith('save_my_opinion') ? 'reject_once' : 'allow_once'
   ask.answer(ask.options.find((o) => o.kind === kind).optionId)
 })
 
@@ -128,7 +128,7 @@ try {
   const others = tools.filter((t) => !t.startsWith('mcp__optree__') && t !== 'DeferredToolPlaceholder')
   assert.deepEqual(others.sort(), ['Read', 'Skill', 'WebFetch', 'WebSearch'], 'ファイルを書き換える道具は渡らない')
 
-  assert.deepEqual(asked.map((a) => a.tool), ['mcp__optree__save_opinion', 'mcp__optree__set_preference'], '確認を省く設定があっても確認する')
+  assert.deepEqual(asked.map((a) => a.tool), ['mcp__optree__save_my_opinion', 'mcp__optree__set_preference'], '確認を省く設定があっても確認する')
   assert.ok(!asked[0].kinds.includes('allow_always'), '意見の保存に「今後も許可する」は出さない')
   assert.deepEqual(readdirSync(join(root, 'nodes')), ['N001.md'], '断った意見は保存されない')
   assert.ok(readFileSync(join(root, 'CLAUDE.md'), 'utf8').endsWith('- 結論から話す\n'), '好みが残る')

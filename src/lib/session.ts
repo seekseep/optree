@@ -1,11 +1,11 @@
 import type { NewSessionRequest } from '@agentclientprotocol/sdk'
 import RULES from '../../claude/rules.md?raw'
 
-/** 自分の意見は、毎回必ず利用者が文面を見てから保存する */
-export const OPINION_TOOL = 'mcp__optree__save_opinion'
+/** 自分の意見とプロフィールは、毎回必ず利用者が文面を見てから保存する */
+export const ALWAYS_ASK = ['mcp__optree__save_my_opinion', 'mcp__optree__save_profile']
 
 /** claude/plugin/skills の手順 */
-const SKILLS = ['first-topic', 'grow-topic', 'split-issues', 'review-opinion', 'check-original']
+const SKILLS = ['find-topic', 'start-topic', 'find-issues', 'gather-opinions', 'grow-topic', 'review-opinion', 'check-original']
 
 /** Claude Codeは、データフォルダより上のフォルダとホームのCLAUDE.mdも読む。それを外す書き方 */
 function outside(root: string) {
@@ -35,7 +35,7 @@ export const sessionOptions = (root: string, plugin: string): Pick<NewSessionReq
           claudeMdExcludes: outside(root),
           // 好みはCLAUDE.mdに残し、見えない場所には覚えさせない
           autoMemoryEnabled: false,
-          permissions: { ask: [OPINION_TOOL], disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
+          permissions: { ask: ALWAYS_ASK, disableBypassPermissionsMode: 'disable', disableAutoMode: 'disable' },
         },
       },
     },

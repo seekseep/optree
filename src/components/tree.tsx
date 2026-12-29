@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Node, Snapshot } from '@/lib/api'
-import { countOf, nameOf, type Graph } from '@/lib/graph'
+import { countOf, isMine, nameOf, type Graph } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { hint, KindIcon } from './parts'
@@ -12,55 +12,42 @@ type Branch = {
   title: string
   note: string
   node?: Node
-  /** 発表で確かめていない立場 */
+  /** 発表で確かめていない意見 */
   unsure?: boolean
   open: boolean
   children: Branch[]
 }
-
-/** 少なければそのまま並べ、多ければ1つの束にたたむ */
-const bundle = (title: string, branches: Branch[], limit = 5): Branch[] =>
-  branches.length <= limit ? branches : [{ key: title, title, note: `${branches.length}件`, open: false, children: branches }]
 
 /** above は幹からここまでに通ったノード。つながりが輪になっていても止まる */
 function branch(graph: Graph, node: Node, above: Set<string>, open = false): Branch {
   return { key: node.id, title: nameOf(node), note: hint(graph, node), node, open, children: children(graph, node, new Set(above).add(node.id)) }
 }
 
+/** トピック、争点、意見、根拠、情報源の順にたどる。意見に使っていない資料は、トピックの中身から開く */
 function children(graph: Graph, node: Node, above: Set<string>): Branch[] {
-  const next = graph.to(node).filter((n) => !above.has(n.id))
-  const grow = (nodes: Node[]) => nodes.map((n) => branch(graph, n, above))
-  if (node.kind === '争点') return [...stances(graph, node, above), ...grow(graph.opinions(node.id).slice(-1)), ...bundle('情報', grow(next))]
-  if (node.kind !== 'トピック') return grow(next)
-  const infos = next.filter((n) => n.kind === '情報')
-  return [
-    ...graph.issues(node.id).map((n) => branch(graph, n, above, true)),
-    ...grow(next.filter((n) => n.kind === 'トピック')),
-    ...bundle('まとめ', grow(infos.filter((n) => n.fields.type === 'まとめ')), 1),
-    ...bundle('情報', grow(infos.filter((n) => n.fields.type !== 'まとめ'))),
-    ...bundle('情報源', grow(next.filter((n) => n.kind === '情報源'))),
-  ]
+  if (node.kind === 'トピック') return graph.issues(node.id).map((n) => branch(graph, n, above, true))
+  if (node.kind === '争点') return [...graph.opinions(node.id).slice(-1).map((n) => branch(graph, n, above)), ...answers(graph, node, above)]
+  return graph.to(node).filter((n) => !above.has(n.id)).map((n) => branch(graph, n, above))
 }
 
-/** 争点への立場を、考え方ごとにまとめる */
-function stances(graph: Graph, node: Node, above: Set<string>): Branch[] {
+/** 争点への、ほかの人や団体の意見。同じ答えをまとめる */
+function answers(graph: Graph, node: Node, above: Set<string>): Branch[] {
   // 争点がいくつもあるときは、人や団体をたたみ、争点を見渡せるようにする
   const open = above.size === 1 || graph.issues(node.fixed ?? '').length < 2
-  return graph.stances(node.id).map(({ title, nodes }): Branch => {
+  return graph.answers(node.id).map(({ title, nodes }): Branch => {
     const known = nodes.filter((n) => n.fields.who)
     if (!known.length) return { ...branch(graph, nodes[0], above), unsure: true }
-    return { key: `s${title}`, title, note: countOf(known.length, '立場'), open, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
+    return { key: `s${title}`, title, note: countOf(known.length, '意見'), open, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
   })
 }
 
 /** 全体のツリー。トピックがそれぞれの木の根元になる。情報源はライブラリに並べるので、ここには出さない */
 function whole(graph: Graph): Branch[] {
-  const none = new Set<string>()
-  const loose = graph.nodes.filter((n) => n.kind === '情報' && !graph.from(n.id).length)
-  const roots = graph.roots()
+  const topics = graph.topics()
+  const loose = graph.nodes.filter((n) => n.kind === '根拠' && !graph.from(n.id).length)
   return [
-    ...roots.map((n) => branch(graph, n, none, roots.length === 1)),
-    ...bundle('どこにもつながっていない情報', loose.map((n) => branch(graph, n, none)), 0).filter((b) => b.children.length),
+    ...topics.map((n) => branch(graph, n, new Set(), topics.length === 1)),
+    ...(loose.length ? [{ key: 'loose', title: 'どこにもつながっていない根拠', note: `${loose.length}件`, open: false, children: loose.map((n) => branch(graph, n, new Set())) }] : []),
   ]
 }
 
@@ -74,7 +61,7 @@ function Limb({ limb, root }: { limb: Branch; root?: boolean }) {
   const quiet = trunk ? 'opacity-80' : 'text-muted-foreground'
   return (
     <li>
-      <div className={cn('flex w-60 shrink-0 items-stretch rounded-lg border', trunk ? 'bg-primary text-primary-foreground border-primary' : 'bg-card', limb.unsure && 'border-dashed')}>
+      <div className={cn('flex w-60 shrink-0 items-stretch rounded-lg border', trunk ? 'bg-primary text-primary-foreground border-primary' : 'bg-card', limb.unsure && 'border-dashed', node && isMine(node) && 'border-primary bg-primary/10')}>
         <button className={cn(hover, 'focus-visible:ring-ring/50 flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left outline-none focus-visible:ring-2', more ? 'rounded-l-lg' : 'rounded-lg')}
           onClick={() => (node ? go({ name: 'node', id: node.id }) : setOpen(!open))}>
           {node && <KindIcon node={node} className={cn('mt-0.5 size-4', trunk && 'text-primary-foreground')} />}

@@ -39,8 +39,6 @@ export function askFolder({ chat, open: openWith }: Host, error?: string) {
   else ask('こんにちは、optreeです。気になることを一緒に調べながら、自分の意見の木を作っていきます。\n\n最初に、')
 }
 
-const NEAR = ['お金や税金', '仕事', '子どもや教育', '医療や介護', '住んでいる町', '外国との関係']
-
 /** 開いたときの声かけ。決まった文なので、Claudeの準備ができていなくても話せる */
 export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
   const { chat, go } = host
@@ -57,23 +55,25 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
 
   if (snapshot.migrated === 'folder') {
     chat.say('データを新しい形で「nodes」フォルダに写しました。元のファイルはそのまま残っています。')
-  } else if (snapshot.migrated === 'issues') {
-    chat.say('立場と自分の意見を、争点ごとに分けられるようにしました。いまは「全体としてどうするか」という争点に入れてあります。前のファイルは「nodes-before-issues」フォルダに残しています。')
+  } else if (snapshot.migrated === 'kinds') {
+    chat.say('データを新しい形にそろえました。「立場」は、争点への「意見」になりました。前のファイルは「nodes-before-opinions」フォルダに残しています。')
   }
 
   const graph = graphOf(snapshot)
-  const topics = graph.nodes.filter((n) => n.kind === 'トピック')
+  const topics = graph.topics()
   const begin: Choice = {
     label: '気になっていることがある',
     run: () => chat.say('どんなことですか？ ひとことで大丈夫です。\n\nたとえば「給食費」「消費税」「近所の再開発」のように書いてください。'),
   }
-  const wander: Choice = {
-    label: 'まだ思いつかない',
-    run: () => chat.say('それなら、暮らしの中から探しましょう。いちばん近いものはどれですか？', NEAR.map((label) => ({ label, say: `${label}に近いことで、話題の候補を教えてください。` }))),
-  }
+  const find: Choice = snapshot.profile
+    ? { label: 'トピックを探す', say: '前に答えたプロフィールをもとに、トピックの候補を探してください。' }
+    : {
+        label: 'トピックを探す',
+        run: () => chat.say('いま決まろうとしていることの中から、関わりのありそうなものを探します。まず、どこの選挙で投票しますか？「札幌市」のように、市区町村で教えてください。\n\n答えはこのPCに保存し、候補を選ぶときに、会話と一緒にClaudeに送ります。答えたくないことは飛ばせます。'),
+      }
   if (!topics.length) {
     const hello = fresh ? 'フォルダができました。' : 'こんにちは。'
-    return chat.say(`${hello}最初に何をしたいですか？`, [begin, wander, { label: '何ができるか知りたい', run: explain }])
+    return chat.say(`${hello}最初に何をしたいですか？`, [find, begin, { label: '何ができるか知りたい', run: explain }])
   }
 
   const due = graph.due()[0]
@@ -81,14 +81,14 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
   const topic = due ?? (last?.kind === 'トピック' ? last : topics.length === 1 ? topics[0] : undefined)
   const other: Choice = {
     label: '別のことを始める',
-    run: () => chat.say('わかりました。何をしますか？', [begin, wander]),
+    run: () => chat.say('わかりました。何をしますか？', [find, begin]),
   }
   if (!topic) {
-    return chat.say(`こんにちは。トピックが${topics.length}件あります。右のツリーから選ぶか、何をしたいか教えてください。`, [begin, wander])
+    return chat.say(`こんにちは。トピックが${topics.length}件あります。右のツリーから選ぶか、何をしたいか教えてください。`, [find, begin])
   }
   if (due) {
-    return chat.say(`おかえりなさい。「${due.title}」を見直す日が来ました。前に書いた考えを、いまの目で読み直しませんか？`, [
-      { label: '見直す', say: `${due.id}「${due.title}」の、前に書いた考えを見直したいです。` },
+    return chat.say(`おかえりなさい。「${due.title}」を見直す日が来ました。前に書いた意見を、いまの目で読み直しませんか？`, [
+      { label: '見直す', say: `${due.id}「${due.title}」の、前に書いた意見を見直したいです。` },
       other,
     ])
   }
@@ -100,6 +100,6 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
   ])
 
   function explain() {
-    chat.say('気になることを調べて、自分の意見を作る道具です。\n\n- 発表や記事の原本を、自分の目で確かめる\n- 違う立場の考えを知る\n- 日を置いて、考えを見直す\n\n調べることも記録することも、ここで頼めます。', [begin, wander])
+    chat.say('気になることを調べて、自分の意見を作る道具です。\n\n1. 簡単なプロフィールから、関わりのあるトピックを選ぶ\n2. 何が争点かを洗い出す\n3. 争点ごとに、いろいろな人の意見を見る\n4. その根拠を、原本で確かめる\n\n最後に自分の意見を残し、日を置いて見直します。どれもここで頼めます。', [find, begin])
   }
 }

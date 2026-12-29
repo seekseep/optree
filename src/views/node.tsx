@@ -9,17 +9,16 @@ import { Choice, KindIcon, NodeRow, Reliability } from '@/components/parts'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api, RELIABILITIES, TYPES, type Node } from '@/lib/api'
-import { nameOf } from '@/lib/graph'
+import { isMine, nameOf } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 
 /** 画面に出す項目と、その名前。書いていないものは出さない */
 const FACTS: Record<Node['kind'], [key: string, label: string][]> = {
   トピック: [['next', '次の動き'], ['reason', '関わる理由'], ['status', '状態'], ['priority', '優先度'], ['review', '次に見る日']],
   争点: [],
-  情報: [['date', '日付'], ['retrieved', '取得した日'], ['checked', '自分で確かめた日']],
+  意見: [['who', 'だれの意見か'], ['date', 'いつの意見か'], ['status', '状態'], ['review', '次に見直す日']],
+  根拠: [['date', '日付'], ['retrieved', '取得した日'], ['checked', '自分で確かめた日']],
   情報源: [['provides', '取れる情報'], ['category', '分類']],
-  立場: [['who', 'だれの立場か'], ['status', '状態']],
-  自分の意見: [['date', '書いた日'], ['review', '次に見直す日']],
 }
 
 export function Facts({ node }: { node: Node }) {
@@ -79,7 +78,7 @@ function Remove({ node }: { node: Node }) {
           <DialogHeader>
             <DialogTitle>{node.kind}「{nameOf(node)}」を消しますか？</DialogTitle>
             <DialogDescription>
-              {!fixed.length && `消えるのはこの${node.kind}だけです。`}データフォルダの trash に移します。{users > 0 && `使われている場所${users}件は残り、ここへのつながりだけが外れます。`}{fixed.length > 0 && `この${node.kind}の中にある${node.kind === 'トピック' ? '争点、' : ''}立場、自分の意見、合わせて${fixed.length}件も移します。`}
+              {!fixed.length && `消えるのはこの${node.kind}だけです。`}データフォルダの trash に移します。{users > 0 && `使われている場所${users}件は残り、ここへのつながりだけが外れます。`}{fixed.length > 0 && `この${node.kind}の中にある${node.kind === 'トピック' ? '争点と' : ''}意見、合わせて${fixed.length}件も移します。`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -120,17 +119,17 @@ export function NodeView({ node }: { node: Node }) {
         </div>
         <h1 className="mt-1.5 text-xl leading-snug font-semibold">{node.title}</h1>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {node.kind === '情報' && url && <Button size="sm" onClick={() => go({ name: 'original', id: node.id })}><EyeIcon />原本を見る</Button>}
+          {node.kind === '根拠' && url && <Button size="sm" onClick={() => go({ name: 'original', id: node.id })}><EyeIcon />原本を見る</Button>}
           {node.kind === '情報源' && url && <Button size="sm" variant="outline" onClick={() => openUrl(url)}><ExternalLinkIcon />ブラウザで開く</Button>}
           {(node.kind === 'トピック' || node.kind === '争点' || node.refs.length > 0) && <Button size="sm" variant="outline" onClick={() => go({ name: 'tree', id: node.id })}><ListTreeIcon />ツリーで見る</Button>}
-          {node.kind === '情報' && <>
+          {node.kind === '根拠' && <>
             <Choice label="区別" value={type} onChange={(v) => set('type', v)} options={TYPES.map((v) => ({ value: v, label: v }))} />
             {type !== 'まとめ' && <Choice label="信頼度" value={reliability} onChange={(v) => set('reliability', v)} options={RELIABILITIES.map((v) => ({ value: v, label: `信頼度${v}` }))} />}
           </>}
-          {node.kind !== '情報' && reliability && <Reliability level={reliability} />}
+          {node.kind !== '根拠' && reliability && <Reliability level={reliability} />}
         </div>
         <div className="mt-5"><Facts node={node} /></div>
-        {node.body && <Markdown text={node.body} className={node.kind === '自分の意見' ? 'opinion mt-6' : 'mt-6'} />}
+        {node.body && <Markdown text={node.body} className={isMine(node) ? 'opinion mt-6' : 'mt-6'} />}
         {highlights.length > 0 && <Section title="ハイライト"><ul className="grid gap-3">{highlights.map((h) => <li key={h.id}><Quote highlight={h} /></li>)}</ul></Section>}
         {node.image && (
           <figure className="mt-6">
@@ -139,14 +138,14 @@ export function NodeView({ node }: { node: Node }) {
         )}
         {node.kind === '争点' && (
           <Section title="自分の意見">
-            {opinions.length ? <Opinions opinions={opinions} /> : <p className="text-muted-foreground leading-6">まだ書いていません。チャットで考えを話すと、文面を確かめてから残せます。</p>}
+            {opinions.length ? <Opinions opinions={opinions} /> : <p className="text-muted-foreground leading-6">まだ書いていません。チャットで話すと、文面を確かめてから残せます。</p>}
           </Section>
         )}
-        {labels.map((label) => <Section key={label} title={`${label} ${graph.to(node, label).length}`}><Rows nodes={graph.to(node, label)} /></Section>)}
-        {(['争点', '立場'] as const).map((kind) => {
-          const nodes = inside.filter((n) => n.kind === kind)
-          return nodes.length > 0 && <Section key={kind} title={`${kind} ${nodes.length}`}><Rows nodes={nodes} /></Section>
+        {(['争点', '意見'] as const).map((kind) => {
+          const nodes = inside.filter((n) => n.kind === kind && !isMine(n))
+          return nodes.length > 0 && <Section key={kind} title={`${kind === '意見' ? 'ほかの人の意見' : kind} ${nodes.length}`}><Rows nodes={nodes} /></Section>
         })}
+        {labels.map((label) => <Section key={label} title={`${node.kind === 'トピック' && label === '枝' ? '集めた資料' : label} ${graph.to(node, label).length}`}><Rows nodes={graph.to(node, label)} /></Section>)}
         {incoming.length > 0 && <Section title={`使われている場所 ${incoming.length}`}><Rows nodes={incoming} /></Section>}
         {/* 開くボタンと取り違えないよう、読み終わりに離して置く */}
         <div className="mt-10 border-t pt-4"><Remove node={node} /></div>

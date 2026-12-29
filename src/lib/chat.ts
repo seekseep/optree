@@ -2,11 +2,11 @@ import {
   client, methods, PROTOCOL_VERSION,
   type AnyMessage, type ClientConnection, type PermissionOption, type SessionUpdate, type ToolCallContent, type ToolCallUpdate,
 } from '@agentclientprotocol/sdk'
-import { OPINION_TOOL, sessionOptions } from './session'
+import { ALWAYS_ASK, sessionOptions } from './session'
 
-/** 読むだけの操作と画面の切り替えは、確認なしで通す。ハイライトは候補として付き、残すか消すかを画面で選ぶので、これも通す */
+/** 読むだけの操作と画面の切り替えは、確認なしで通す。ハイライトとトピックの候補は、残すか選ぶかを画面で決めるので、これも通す */
 const QUIET_TOOLS = new Set(
-  ['Skill', ...['search', 'get', 'show', 'offer', 'read_original', 'add_highlights'].map((n) => `mcp__optree__${n}`)],
+  ['Skill', ...['search', 'get', 'show', 'offer', 'read_original', 'add_highlights', 'get_profile', 'set_candidates'].map((n) => `mcp__optree__${n}`)],
 )
 /** 押せる返事。say は利用者の言葉として送り、run はアプリの中だけで動く */
 export type Choice = { label: string; say?: string; run?: () => void }
@@ -244,7 +244,7 @@ export class Chat {
           title: call.title ?? entry?.title ?? tool,
           input: call.rawInput ?? entry?.input,
           content: call.content ?? entry?.content ?? [],
-          options: tool === OPINION_TOOL ? options.filter((o) => o.kind !== 'allow_always') : options,
+          options: ALWAYS_ASK.includes(tool) ? options.filter((o) => o.kind !== 'allow_always') : options,
           answer: (optionId) => {
             this.set({ permission: null })
             resolve({ outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } })
