@@ -5,7 +5,7 @@ import RULES from '../../claude/rules.md?raw'
 export const OPINION_TOOL = 'mcp__optree__save_opinion'
 
 /** claude/plugin/skills の手順 */
-const SKILLS = ['first-topic', 'grow-topic', 'review-opinion', 'check-original']
+const SKILLS = ['first-topic', 'grow-topic', 'split-issues', 'review-opinion', 'check-original']
 
 /** Claude Codeは、データフォルダより上のフォルダとホームのCLAUDE.mdも読む。それを外す書き方 */
 function outside(root: string) {

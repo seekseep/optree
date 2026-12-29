@@ -30,7 +30,7 @@ put('home/tree/nodes/N001.md', '---\nid: N001\nkind: トピック\ntitle: 公園
 const requests = []
 const steps = [
   ['Skill', { skill: 'optree:review-opinion' }],
-  ['mcp__optree__save_opinion', { topic: 'N001', view: '残したい' }],
+  ['mcp__optree__save_opinion', { issue: 'N001', view: '残したい' }],
   ['mcp__optree__set_preference', { text: '結論から話す' }],
 ]
 const server = createServer(async (req, res) => {

@@ -40,7 +40,7 @@ fn tools() -> Vec<Value> {
     let levels = choice(&RELIABILITIES);
     let ids = |d: &str| json!({ "type": "array", "items": { "type": "string" }, "description": d });
     vec![
-        tool("search", "ノード(トピック、情報、情報源、立場、自分の意見)を検索する。textを空にすると絞り込みだけで一覧を返す", true,
+        tool("search", "ノード(トピック、争点、情報、情報源、立場、自分の意見)を検索する。textを空にすると絞り込みだけで一覧を返す", true,
             json!({ "text": text("探す言葉。空白で区切るとすべてを含むもの"), "kind": kinds, "type": types, "reliability": levels,
                     "near": text("このノードと直接つながるものだけにする。N001 など"), "limit": { "type": "integer" } }), &["text"]),
         tool("get", "ノード1件の全文、参照しているノード、参照されているノード、ハイライトを返す", true,
@@ -72,9 +72,14 @@ fn tools() -> Vec<Value> {
             json!({ "title": text("名前"), "url": text("URL"), "provides": text("取れる情報"),
                     "reliability": levels, "category": text("分類。既にあるものを優先する") }),
             &["title", "url", "provides", "reliability", "category"]),
-        tool("add_position", "トピックに、ある人や団体の立場を加える。本人や団体の発表で確かめたものだけを書く", false,
-            json!({ "topic": text("トピックの番号"), "who": text("だれの立場か"), "title": text("考え方(短く)。同じ考え方の人や団体は同じ言葉にする"),
-                    "body": text("主な理由"), "refs": ids("根拠の情報の番号") }), &["topic", "who", "title", "refs"]),
+        tool("add_issue", "トピックに、意見が分かれている問い(争点)を加える", false,
+            json!({ "topic": text("トピックの番号"), "title": text("だれの立場でも同じように答えられる、短い問い"),
+                    "body": text("何がどう分かれているか(md)"), "refs": ids("争点が分かる情報の番号") }), &["topic", "title"]),
+        tool("move_to_issue", "立場と自分の意見を、同じトピックの別の争点に移す", false,
+            json!({ "ids": ids("移す立場と意見の番号"), "issue": text("移す先の争点の番号") }), &["ids", "issue"]),
+        tool("add_position", "争点に、ある人や団体の立場を加える。本人や団体の発表で確かめたものだけを書く", false,
+            json!({ "issue": text("争点の番号。トピック全体への賛否なら、トピックの番号"), "who": text("だれの立場か"), "title": text("考え方(短く)。同じ考え方の人や団体は同じ言葉にする"),
+                    "body": text("主な理由"), "refs": ids("根拠の情報の番号") }), &["issue", "who", "title", "refs"]),
         tool("update", "ノードの題名、本文、項目を直す。自分の意見は直せない", false,
             json!({ "id": text("N001 など"), "title": text("題名"), "body": text("本文の全体(md)。一部だけでも全体を書く"),
                     "type": types, "reliability": levels, "next": text("次の動き"), "date": text("日付"), "url": text("URL") }), &["id"]),
@@ -85,9 +90,9 @@ fn tools() -> Vec<Value> {
         tool("set_preference", "利用者の好み(話し方、長さ、見せ方)を1行残し、次の会話からも続ける。この先も続けてほしいと頼まれたときだけ使う", false,
             json!({ "text": text("残す好み。短い1文。消すときは空"), "replaces": text("直すか消す、いまの1行。加えるだけなら書かない") }), &["text"]),
         tool("save_opinion", "利用者自身の意見を、新しい版として保存する。利用者が自分の言葉で述べ、文面を確かめたときだけ使う", false,
-            json!({ "topic": text("トピックの番号"), "view": text("考え"), "reason": text("理由"), "doubt": text("迷っていること"),
+            json!({ "issue": text("争点の番号。トピック全体への考えなら、トピックの番号"), "view": text("考え"), "reason": text("理由"), "doubt": text("迷っていること"),
                     "change": text("前回から変わったこと"), "refs": ids("根拠の情報の番号"), "review": text("次に見直す日(2026-01-31の形)") }),
-            &["topic", "view"]),
+            &["issue", "view"]),
     ]
 }
 
@@ -175,7 +180,12 @@ impl Server {
                 self.insert(INFO, &arguments, info, vec![field(&arguments, "source")?], "topic")?
             }
             "add_source" => self.add(SOURCE, &arguments, &["url", "provides", "reliability", "category"], vec![], "parent")?,
-            "add_position" => self.add(POSITION, &arguments, &["who"], list(&arguments, "refs"), "topic")?,
+            "add_position" => self.add(POSITION, &arguments, &["who"], list(&arguments, "refs"), "issue")?,
+            "add_issue" => self.add(ISSUE, &arguments, &[], list(&arguments, "refs"), "topic")?,
+            "move_to_issue" => {
+                store.move_to_issue(&list(&arguments, "ids"), &field(&arguments, "issue")?)?;
+                json!("移しました")
+            }
             "update" => {
                 let part = |key: &str| arguments[key].as_str().map(String::from);
                 let fields = fields(&arguments, &["type", "reliability", "next", "date", "url"]);

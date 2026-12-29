@@ -5,6 +5,12 @@ export const today = () => new Date().toLocaleDateString('sv-SE')
 /** 立場は、考え方よりもだれのものかを先に見せる */
 export const nameOf = (node: Node) => (node.kind === '立場' && node.fields.who) || node.title
 
+/** トピック全体への賛否を入れる争点(store.rs の WHOLE) */
+export const WHOLE = '全体としてどうするか'
+
+/** 数を、立場や争点に合う形で書く */
+export const countOf = (n: number, what: string) => `${n}${n < 10 ? 'つ' : ''}の${what}`
+
 /** ノードのつながりを、画面から引きやすい形にしたもの */
 export class Graph {
   readonly byId: Map<string, Node>
@@ -29,19 +35,35 @@ export class Graph {
     return (this.incoming.get(id) ?? []).filter((n) => !kind || n.kind === kind)
   }
 
-  fixed(topic: string, kind: Kind) {
-    return this.from(topic, kind).filter((n) => n.fixed === topic)
+  private fixed(home: string, kind: Kind) {
+    return this.from(home, kind).filter((n) => n.fixed === home)
   }
 
-  /** 新しい版が後に来る */
-  opinions(topic: string) {
-    return this.fixed(topic, '自分の意見').sort((a, b) => (a.fields.date ?? '').localeCompare(b.fields.date ?? '') || number(a) - number(b))
+  /** 固定されている先。外側から順に、争点ならトピック、立場と意見ならトピックと争点 */
+  homes(node: Node): Node[] {
+    const home = node.fixed ? this.byId.get(node.fixed) : undefined
+    return home ? [...this.homes(home), home] : []
+  }
+
+  /** ノードと一緒に消えるノード */
+  inside(node: Node): Node[] {
+    return this.from(node.id).filter((n) => n.fixed === node.id).flatMap((n) => [n, ...this.inside(n)])
+  }
+
+  /** トピックの中で意見が分かれている問い */
+  issues(topic: string) {
+    return this.fixed(topic, '争点')
+  }
+
+  /** 争点についての自分の意見。新しい版が後に来る */
+  opinions(issue: string) {
+    return this.fixed(issue, '自分の意見').sort((a, b) => (a.fields.date ?? '').localeCompare(b.fields.date ?? '') || number(a) - number(b))
   }
 
   /** 考え方が同じ人や団体をまとめる */
-  stances(topic: string) {
+  stances(issue: string) {
     const groups = new Map<string, Node[]>()
-    for (const node of this.fixed(topic, '立場')) groups.set(node.title, [...(groups.get(node.title) ?? []), node])
+    for (const node of this.fixed(issue, '立場')) groups.set(node.title, [...(groups.get(node.title) ?? []), node])
     return [...groups].map(([title, nodes]) => ({ title, nodes }))
   }
 
@@ -71,20 +93,24 @@ export class Graph {
   due() {
     return this.nodes.filter((n) => {
       if (n.kind !== 'トピック') return false
-      const review = this.opinions(n.id).at(-1)?.fields.review ?? n.fields.review
-      return !!review && review <= today()
+      const reviews = this.issues(n.id).flatMap((i) => this.opinions(i.id).at(-1)?.fields.review ?? [])
+      return (reviews.length ? reviews : [n.fields.review]).some((day) => !!day && day <= today())
     })
   }
 
   /** トピックにまだ足りないもの。1つだけ、先にするとよいものを返す */
   missing(topic: Node) {
     const infos = this.to(topic, '枝').filter((n) => n.kind === '情報' && n.fields.type !== 'まとめ')
-    const stances = this.stances(topic.id).filter((s) => s.nodes.some((n) => n.fields.who))
+    const issues = this.issues(topic.id)
+    const known = (issue: Node) => this.stances(issue.id).filter((s) => s.nodes.some((n) => n.fields.who)).length
+    const [none, one] = [0, 1].map((count) => issues.find((i) => known(i) === count))
     const unseen = infos.filter((n) => n.fields.url && !n.fields.checked).length
     if (!infos.length) return '情報はまだありません。'
-    if (!stances.length) return 'だれがどう考えているかは、まだ入っていません。'
-    if (stances.length === 1) return '立場はまだ1つだけです。'
-    if (!this.opinions(topic.id).length) return '自分の考えはまだ書いていません。'
+    if (!issues.length) return '何が争点かは、まだ入っていません。'
+    if (issues.length === 1 && issues[0].title === WHOLE && known(issues[0]) > 2) return '争点は、まだ分けていません。'
+    if (none) return `「${none.title}」に、だれがどう考えているかは、まだ入っていません。`
+    if (one) return `「${one.title}」の考え方は、まだ1つだけです。`
+    if (!issues.some((i) => this.opinions(i.id).length)) return '自分の考えはまだ書いていません。'
     if (unseen) return `自分の目で確かめていない情報が${unseen}件あります。`
     return ''
   }

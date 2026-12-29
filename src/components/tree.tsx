@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Node, Snapshot } from '@/lib/api'
-import { nameOf, type Graph } from '@/lib/graph'
+import { countOf, nameOf, type Graph } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { Logo } from './logo'
@@ -25,26 +25,33 @@ const bundle = (title: string, branches: Branch[], limit = 5): Branch[] =>
 
 /** above は幹からここまでに通ったノード。つながりが輪になっていても止まる */
 function branch(graph: Graph, node: Node, above: Set<string>, open = false): Branch {
-  return { key: node.id, title: nameOf(node), note: hint(node), node, open, children: children(graph, node, new Set(above).add(node.id)) }
+  return { key: node.id, title: nameOf(node), note: hint(graph, node), node, open, children: children(graph, node, new Set(above).add(node.id)) }
 }
 
 function children(graph: Graph, node: Node, above: Set<string>): Branch[] {
   const next = graph.to(node).filter((n) => !above.has(n.id))
   const grow = (nodes: Node[]) => nodes.map((n) => branch(graph, n, above))
+  if (node.kind === '争点') return [...stances(graph, node, above), ...grow(graph.opinions(node.id).slice(-1)), ...bundle('情報', grow(next))]
   if (node.kind !== 'トピック') return grow(next)
   const infos = next.filter((n) => n.kind === '情報')
-  const stances = graph.stances(node.id).map(({ title, nodes }): Branch => {
-    const known = nodes.filter((n) => n.fields.who)
-    if (!known.length) return { ...branch(graph, nodes[0], above), unsure: true }
-    return { key: `s${title}`, title, note: `${known.length}${known.length < 10 ? 'つ' : ''}の立場`, open: true, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
-  })
   return [
-    ...stances,
+    ...graph.issues(node.id).map((n) => branch(graph, n, above, true)),
     ...grow(next.filter((n) => n.kind === 'トピック')),
     ...bundle('まとめ', grow(infos.filter((n) => n.fields.type === 'まとめ')), 1),
     ...bundle('情報', grow(infos.filter((n) => n.fields.type !== 'まとめ'))),
     ...bundle('情報源', grow(next.filter((n) => n.kind === '情報源'))),
   ]
+}
+
+/** 争点への立場を、考え方ごとにまとめる */
+function stances(graph: Graph, node: Node, above: Set<string>): Branch[] {
+  // 争点がいくつもあるときは、人や団体をたたみ、争点を見渡せるようにする
+  const open = above.size === 1 || graph.issues(node.fixed ?? '').length < 2
+  return graph.stances(node.id).map(({ title, nodes }): Branch => {
+    const known = nodes.filter((n) => n.fields.who)
+    if (!known.length) return { ...branch(graph, nodes[0], above), unsure: true }
+    return { key: `s${title}`, title, note: countOf(known.length, '立場'), open, children: known.map((n) => ({ ...branch(graph, n, above), note: n.body.split('\n')[0] })) }
+  })
 }
 
 /** 全体のツリー。情報源はライブラリに並べるので、ここには出さない */
@@ -93,7 +100,11 @@ const TRUNK = 'bg-primary text-primary-foreground w-52 shrink-0 rounded-xl px-4 
 export function Tree({ node }: { node?: Node }) {
   const { snapshot, graph, go } = useUi()
   const limbs = node ? children(graph, node, new Set([node.id])) : whole(graph)
-  const opinion = node?.kind === 'トピック' ? graph.opinions(node.id).at(-1) : undefined
+  const issues = node ? graph.issues(node.id) : []
+  const written = issues.filter((i) => graph.opinions(i.id).length).length
+  const now = node?.kind === 'トピック' && issues.length > 0
+    ? { label: '自分の意見', text: written ? `${countOf(issues.length, '争点')}のうち${written}つに書いています` : 'まだ書いていません' }
+    : node?.kind === '争点' ? { label: 'いまの考え', text: graph.opinions(node.id).at(-1)?.title ?? 'まだ書いていません' } : null
   return (
     <div className="h-full overflow-auto">
       {!node && <Problems snapshot={snapshot} />}
@@ -101,10 +112,10 @@ export function Tree({ node }: { node?: Node }) {
         {node ? (
           <button className={cn(TRUNK, 'hover:bg-primary/90 focus-visible:ring-ring/50 outline-none focus-visible:ring-2')} onClick={() => go({ name: 'node', id: node.id })}>
             <span className="block font-medium">{nameOf(node)}</span>
-            {node.kind === 'トピック' && (
+            {now && (
               <span className="border-primary-foreground/30 mt-2 block border-t pt-2 text-xs leading-5">
-                <span className="block opacity-80">いまの考え</span>
-                <span className="line-clamp-4">{opinion?.title ?? 'まだ書いていません'}</span>
+                <span className="block opacity-80">{now.label}</span>
+                <span className="line-clamp-4">{now.text}</span>
               </span>
             )}
           </button>

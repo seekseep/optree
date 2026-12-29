@@ -1,13 +1,13 @@
-import { CheckIcon, FileTextIcon, LibraryIcon, NotebookTextIcon, PencilLineIcon, SproutIcon, UsersIcon } from 'lucide-react'
+import { CheckIcon, FileTextIcon, LibraryIcon, NotebookTextIcon, PencilLineIcon, SplitIcon, SproutIcon, UsersIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { RELIABILITY_HELP, type Node } from '@/lib/api'
-import { nameOf } from '@/lib/graph'
+import { countOf, nameOf, WHOLE, type Graph } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 
-const ICONS = { トピック: SproutIcon, 情報: FileTextIcon, 情報源: LibraryIcon, 立場: UsersIcon, 自分の意見: PencilLineIcon }
+const ICONS = { トピック: SproutIcon, 争点: SplitIcon, 情報: FileTextIcon, 情報源: LibraryIcon, 立場: UsersIcon, 自分の意見: PencilLineIcon }
 
 export function KindIcon({ node, className = 'size-4' }: { node: Node; className?: string }) {
   const Icon = node.fields.type === 'まとめ' ? NotebookTextIcon : ICONS[node.kind]
@@ -15,10 +15,18 @@ export function KindIcon({ node, className = 'size-4' }: { node: Node; className
 }
 
 /** 題名の下に添える、短い手がかり */
-export function hint(node: Node) {
+export function hint(graph: Graph, node: Node) {
   const f = node.fields
   switch (node.kind) {
-    case 'トピック': return f.next ? `次の動き: ${f.next}` : ''
+    case 'トピック': {
+      const issues = graph.issues(node.id)
+      if (issues.every((i) => i.title === WHOLE)) return issues.length ? '争点はまだ分けていません' : '争点はまだありません'
+      return `争点: ${issues.map((i) => i.title).join('、')}`
+    }
+    case '争点': {
+      const who = graph.stances(node.id).flatMap((s) => s.nodes).filter((n) => n.fields.who).length
+      return [who ? countOf(who, '立場') : '立場はまだありません', graph.opinions(node.id).length > 0 && '自分の意見あり'].filter(Boolean).join('・')
+    }
     case '情報': return [f.type, f.reliability && `信頼度${f.reliability}`, f.date].filter(Boolean).join('・')
     case '情報源': return [f.category, f.reliability && `信頼度${f.reliability}`].filter(Boolean).join('・')
     case '立場': return f.who ? node.title : (f.status ?? '発表で未確認')
@@ -37,14 +45,15 @@ export function Reliability({ level }: { level: string }) {
 
 /** ノードへの入口。どの一覧でも同じ形にする */
 export function NodeRow({ node, current = false }: { node: Node; current?: boolean }) {
-  const { go } = useUi()
+  const { graph, go } = useUi()
+  const note = hint(graph, node)
   return (
     <button aria-current={current ? 'page' : undefined} onClick={() => go({ name: 'node', id: node.id })}
       className="hover:bg-accent focus-visible:ring-ring/50 flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2">
       <KindIcon node={node} className="mt-0.5 size-4" />
       <span className="min-w-0 flex-1">
         <span className="block leading-5">{nameOf(node)}</span>
-        {hint(node) && <span className="text-muted-foreground mt-0.5 block text-xs">{hint(node)}</span>}
+        {note && <span className="text-muted-foreground mt-0.5 block text-xs">{note}</span>}
       </span>
       {node.fields.checked && <CheckIcon className="text-primary mt-0.5 size-4 shrink-0" aria-label="自分で確かめた" />}
     </button>

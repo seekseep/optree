@@ -115,7 +115,7 @@ export function App() {
   // いま見ているノードの話として送り、「これ」で通じるようにする。入力欄で外したら、別の画面を開くまでは付けない
   const current = graph && 'id' in view && view.id ? graph.byId.get(view.id) : undefined
   const about = current && detached !== keyOf(view) ? current : null
-  const topicId = current?.fixed ?? current?.id
+  const topicId = current && (graph?.homes(current)[0] ?? current).id
   useEffect(() => { setDetached((key) => (key === keyOf(view) ? key : null)) }, [view])
   useEffect(() => {
     if (snapshot && topicId && graph?.byId.get(topicId)?.kind === 'トピック') remember(snapshot.root, topicId)

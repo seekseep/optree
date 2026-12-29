@@ -64,7 +64,7 @@ export function Composer({ draft, setDraft, phase, about, onDetach, onSend, onSt
             <li key={n.id} id={`mention-${n.id}`} role="option" aria-selected={i === at} className={cn('flex cursor-default items-start gap-2 rounded-md px-2 py-1.5', i === at && 'bg-accent')}
               onMouseMove={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); pick(n) }}>
               <KindIcon node={n} className="mt-0.5 size-4" />
-              <span className="min-w-0 flex-1"><span className="block truncate">{nameOf(n)}</span><span className="text-muted-foreground block truncate text-xs">{[n.kind, hint(n)].filter(Boolean).join('・')}</span></span>
+              <span className="min-w-0 flex-1"><span className="block truncate">{nameOf(n)}</span><span className="text-muted-foreground block truncate text-xs">{[n.kind, ui && hint(ui.graph, n)].filter(Boolean).join('・')}</span></span>
             </li>
           ))}
         </ul>

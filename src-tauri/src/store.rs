@@ -2,7 +2,7 @@
 //! 画面の操作もチャットからの操作(MCP)も、必ずここを通る。
 //!
 //! 1ノードは1ファイル(nodes/N001.md)。ほかのノードは番号で参照し、参照は指す側に書く。
-//! 立場と自分の意見だけは1つのトピックに固定し、ほかの場所からは参照できない。
+//! 争点は1つのトピックに、立場と自分の意見は1つの争点に固定し、ほかの場所からは参照できない。
 
 use crate::legacy;
 use crate::marks::{Capture, Highlight};
@@ -19,11 +19,15 @@ use std::sync::LazyLock;
 pub type Result<T> = std::result::Result<T, String>;
 
 pub const TOPIC: &str = "トピック";
+pub const ISSUE: &str = "争点";
 pub const INFO: &str = "情報";
 pub const SOURCE: &str = "情報源";
 pub const POSITION: &str = "立場";
 pub const OPINION: &str = "自分の意見";
-pub const KINDS: [&str; 5] = [TOPIC, INFO, SOURCE, POSITION, OPINION];
+pub const KINDS: [&str; 6] = [TOPIC, ISSUE, INFO, SOURCE, POSITION, OPINION];
+
+/// トピック全体への賛否も、争点の1つとして扱う
+pub const WHOLE: &str = "全体としてどうするか";
 
 /// 情報を整理して書いた文書。原本を持たないので、情報源と信頼度は無くてよい
 pub const DIGEST: &str = "まとめ";
@@ -51,7 +55,7 @@ pub struct Node {
     pub kind: String,
     pub title: String,
     pub body: String,
-    /// 立場と自分の意見が属するトピック。普通のノードには無い
+    /// 争点が属するトピックか、立場と自分の意見が属する争点。普通のノードには無い
     pub fixed: Option<String>,
     pub refs: Vec<Ref>,
     /// 種類ごとの項目(url、reliability など)。知らない項目も消さずに持つ
@@ -63,8 +67,8 @@ pub struct Node {
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub root: String,
-    /// 開いたときに、前の形のデータを写したか
-    pub migrated: bool,
+    /// 開いたときに、前の形のデータを直したか。folder はノードの前の形、issues は争点の前の形
+    pub migrated: Option<&'static str>,
     pub nodes: Vec<Node>,
     pub highlights: Vec<Highlight>,
     pub captures: Vec<Capture>,
@@ -81,7 +85,7 @@ pub struct NewNode {
     pub fields: BTreeMap<String, String>,
     /// 参照するノードの番号。関係の名前は種類から決まる
     pub refs: Vec<String>,
-    /// 枝を出す元。立場と自分の意見では、固定するトピック
+    /// 枝を出す元。争点では固定するトピック、立場では固定する争点
     pub parent: Option<String>,
 }
 
@@ -101,7 +105,7 @@ pub struct NodePatch {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct NewOpinion {
-    pub topic: String,
+    pub issue: String,
     pub view: String,
     pub reason: String,
     pub doubt: String,
@@ -113,7 +117,7 @@ pub struct NewOpinion {
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
-    migrated: bool,
+    migrated: Option<&'static str>,
 }
 
 pub fn today() -> String {
@@ -329,15 +333,20 @@ pub(crate) fn is_id(id: &str) -> bool {
     id.strip_prefix('N').is_some_and(|n| n.len() >= 3 && n.chars().all(|c| c.is_ascii_digit()))
 }
 
-pub fn is_fixed(kind: &str) -> bool {
-    kind == POSITION || kind == OPINION
+/// 固定する先の種類。普通のノードでは None
+pub fn home_of(kind: &str) -> Option<&'static str> {
+    match kind {
+        ISSUE => Some(TOPIC),
+        POSITION | OPINION => Some(ISSUE),
+        _ => None,
+    }
 }
 
 /// 関係の名前は、指す側と指される側の種類から決まる
 fn label_for(from: &str, to: &str) -> &'static str {
     match (from, to) {
         (_, SOURCE) => FROM,
-        (POSITION | OPINION, INFO) => BASIS,
+        (ISSUE | POSITION | OPINION, INFO) => BASIS,
         _ => BRANCH,
     }
 }
@@ -372,7 +381,7 @@ fn check(node: &Node) -> Result<()> {
 
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
-        let mut store = Self { root: io(root.canonicalize(), root)?, migrated: false };
+        let mut store = Self { root: io(root.canonicalize(), root)?, migrated: None };
         if !store.root.join("nodes").is_dir() {
             if !legacy::is_legacy(&store.root) {
                 return Err("optreeのデータフォルダではありません(nodes フォルダがありません)".into());
@@ -381,8 +390,12 @@ impl Store {
             let _lock = store.lock()?;
             if !store.root.join("nodes").is_dir() {
                 legacy::migrate(&store.root)?;
-                store.migrated = true;
+                store.migrated = Some("folder");
             }
+        }
+        {
+            let _lock = store.lock()?;
+            store.add_issues()?;
         }
         Ok(store)
     }
@@ -424,8 +437,10 @@ impl Store {
             for to in node.refs.iter().map(|r| &r.to).chain(&node.fixed).filter(|to| !known.contains(to.as_str())) {
                 problems.push(format!("nodes/{}.md: 参照している {to} がありません", node.id));
             }
-            if is_fixed(&node.kind) && node.fixed.is_none() {
-                problems.push(format!("nodes/{}.md: {} には、固定するトピック(fixed)が必要です", node.id, node.kind));
+            if let Some(home) = home_of(&node.kind)
+                && !nodes.iter().any(|n| Some(&n.id) == node.fixed.as_ref() && n.kind == home)
+            {
+                problems.push(format!("nodes/{}.md: {} には、固定する{home}(fixed)が必要です", node.id, node.kind));
             }
         }
         let highlights = self.highlights(&mut problems);
@@ -488,8 +503,8 @@ impl Store {
     /// 指す先を確かめる。固定のノードは、ほかの場所からは指せない
     fn target(&self, from: &Node, to: &str) -> Result<Ref> {
         let node = self.node(to)?;
-        if is_fixed(&node.kind) {
-            return Err(format!("{to} は{}なので、1つのトピックの中にだけ置けます", node.kind));
+        if let Some(home) = home_of(&node.kind) {
+            return Err(format!("{to} は{}なので、1つの{home}の中にだけ置けます", node.kind));
         }
         if from.id == to {
             return Err("自分自身は参照できません".into());
@@ -550,9 +565,17 @@ impl Store {
             _ => {}
         }
         let mut parent = new.parent.as_deref().filter(|p| !p.is_empty()).map(|p| self.node(p)).transpose()?;
-        if is_fixed(&node.kind) {
-            let topic = parent.take().filter(|p| p.kind == TOPIC);
-            node.fixed = Some(topic.ok_or(format!("{}を置くトピックを選んでください", node.kind))?.id);
+        if let Some(home) = home_of(&node.kind) {
+            let mut place = parent.take().ok_or(format!("{}を置く{home}を選んでください", node.kind))?;
+            // 争点を選ばずにトピックへ置かれた立場と意見は、全体についての争点に入れる
+            if home == ISSUE && place.kind == TOPIC {
+                place = self.whole_issue(&place.id)?;
+                node.id = self.next_id();
+            }
+            if place.kind != home {
+                return Err(format!("{}は{home}の中にだけ置けます", node.kind));
+            }
+            node.fixed = Some(place.id);
         }
         let path = self.root.join(format!("nodes/{}.md", node.id));
         let mut file = io(OpenOptions::new().write(true).create_new(true).open(&path), &path)?;
@@ -562,6 +585,80 @@ impl Store {
             self.save(&parent)?;
         }
         Ok(node.id)
+    }
+
+    /// 「全体としてどうするか」の争点。無ければ作る
+    fn whole_issue(&self, topic: &str) -> Result<Node> {
+        let known = self.nodes(&mut vec![])?;
+        if let Some(issue) = known.into_iter().find(|n| n.kind == ISSUE && n.title == WHOLE && n.fixed.as_deref() == Some(topic)) {
+            return Ok(issue);
+        }
+        let issue = Node {
+            id: self.next_id(), kind: ISSUE.into(), title: WHOLE.into(), fixed: Some(topic.into()),
+            fields: [("added".to_string(), today())].into(), ..Default::default()
+        };
+        self.save(&issue)?;
+        Ok(issue)
+    }
+
+    /// 立場と自分の意見を、同じトピックの別の争点に移す
+    pub fn move_to_issue(&self, ids: &[String], issue: &str) -> Result<()> {
+        let _lock = self.lock()?;
+        let to = self.node(issue)?;
+        if to.kind != ISSUE {
+            return Err(format!("{issue} は争点ではありません"));
+        }
+        let mut nodes = Vec::new();
+        for id in ids {
+            let node = self.node(id)?;
+            if home_of(&node.kind) != Some(ISSUE) {
+                return Err(format!("{id} は{}なので、争点には移せません", node.kind));
+            }
+            let from = self.node(node.fixed.as_deref().unwrap_or_default())?;
+            if from.fixed != to.fixed {
+                return Err(format!("{id} と {issue} は、別のトピックのものです"));
+            }
+            nodes.push(node);
+        }
+        for mut node in nodes {
+            node.fixed = Some(to.id.clone());
+            self.save(&node)?;
+        }
+        Ok(())
+    }
+
+    /// 争点が無かったころのデータを直す。トピックに付いていた立場と意見を、全体についての争点に移す。
+    /// 直す前のファイルは残す。途中で落ちても、次に開いたときに残りを直す
+    fn add_issues(&mut self) -> Result<()> {
+        let nodes = self.nodes(&mut vec![])?;
+        let is_topic = |id: &str| nodes.iter().any(|n| n.id == id && n.kind == TOPIC);
+        let old: Vec<&Node> =
+            nodes.iter().filter(|n| home_of(&n.kind) == Some(ISSUE) && n.fixed.as_deref().is_some_and(is_topic)).collect();
+        if old.is_empty() {
+            return Ok(());
+        }
+        // ノードの前の形から写したばかりなら、元のファイルが別にある
+        let keep = (self.migrated.is_none()).then(|| self.root.join("nodes-before-issues"));
+        if let Some(keep) = &keep {
+            io(fs::create_dir_all(keep), keep)?;
+        }
+        let save_old = |name: &str| -> Result<()> {
+            let (from, Some(keep)) = (self.root.join("nodes").join(name), &keep) else { return Ok(()) };
+            let to = keep.join(name);
+            if from.is_file() && !to.exists() {
+                write(&to, &read(&from)?)?;
+            }
+            Ok(())
+        };
+        save_old("README.md")?;
+        write(&self.root.join("nodes/README.md"), include_str!("../template/nodes.md"))?;
+        for node in old {
+            save_old(&format!("{}.md", node.id))?;
+            let issue = self.whole_issue(node.fixed.as_deref().unwrap_or_default())?;
+            self.save(&Node { fixed: Some(issue.id), ..node.clone() })?;
+        }
+        self.migrated.get_or_insert("issues");
+        Ok(())
     }
 
     /// 自分の意見は書き直さず、新しい版を足す
@@ -582,7 +679,7 @@ impl Store {
             body,
             fields: fields.into_iter().map(|(k, v)| (k.into(), v)).collect(),
             refs: new.refs.clone(),
-            parent: Some(new.topic.clone()),
+            parent: Some(new.issue.clone()),
         })
     }
 
@@ -646,11 +743,13 @@ impl Store {
         let _lock = self.lock()?;
         self.path(id)?;
         let nodes = self.nodes(&mut vec![])?;
-        let gone: Vec<String> = nodes
-            .iter()
-            .filter(|n| n.id == id || n.fixed.as_deref() == Some(id))
-            .map(|n| n.id.clone())
-            .collect();
+        // トピックには争点が、争点には立場と意見が固定されている
+        let mut gone = vec![id.to_string()];
+        let mut at = 0;
+        while at < gone.len() {
+            gone.extend(nodes.iter().filter(|n| n.fixed.as_ref() == Some(&gone[at])).map(|n| n.id.clone()).collect::<Vec<_>>());
+            at += 1;
+        }
         for mut node in nodes.into_iter().filter(|n| !gone.contains(&n.id)) {
             let before = node.refs.len();
             node.refs.retain(|r| !gone.contains(&r.to));

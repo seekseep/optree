@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export const KINDS = ['トピック', '情報', '情報源', '立場', '自分の意見'] as const
+export const KINDS = ['トピック', '争点', '情報', '情報源', '立場', '自分の意見'] as const
 export type Kind = (typeof KINDS)[number]
 export const TYPES = ['事実', '数値', '主張', '感情', '歴史', '文化・宗教', 'まとめ'] as const
 export const RELIABILITIES = ['A', 'B', 'C'] as const
@@ -13,7 +13,7 @@ export const RELIABILITY_HELP: Record<string, string> = {
 export type Ref = { label: string; to: string }
 export type Node = {
   id: string; kind: Kind; title: string; body: string
-  /** 立場と自分の意見が属するトピック。普通のノードには無い */
+  /** 争点が属するトピックか、立場と自分の意見が属する争点。普通のノードには無い */
   fixed: string | null
   refs: Ref[]
   fields: Partial<Record<string, string>>
@@ -28,8 +28,8 @@ export type Highlight = {
 export type Capture = { item: string; path: string; date: string; url: string }
 export type Snapshot = {
   root: string
-  /** 開いたときに、前の形のデータを写したか */
-  migrated: boolean
+  /** 開いたときに、前の形のデータを直したか */
+  migrated: 'folder' | 'issues' | null
   nodes: Node[]; highlights: Highlight[]; captures: Capture[]; problems: string[]
 }
 export type Query = { text: string; kind?: Kind; near?: string; limit?: number }
