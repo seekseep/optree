@@ -5,10 +5,11 @@ import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Quote } from '@/components/highlights'
 import { Markdown } from '@/components/markdown'
-import { Choice, KindIcon, nameOf, NodeRow, Reliability } from '@/components/parts'
+import { Choice, KindIcon, NodeRow, Reliability } from '@/components/parts'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api, RELIABILITIES, TYPES, type Node } from '@/lib/api'
+import { nameOf } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 
 /** 画面に出す項目と、その名前。書いていないものは出さない */

@@ -1,11 +1,11 @@
 import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { Node, Snapshot } from '@/lib/api'
-import type { Graph } from '@/lib/graph'
+import { nameOf, type Graph } from '@/lib/graph'
 import { useUi } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { Logo } from './logo'
-import { hint, KindIcon, nameOf } from './parts'
+import { hint, KindIcon } from './parts'
 
 /** 木の枝1本。ノードか、同じ仲間をまとめた束 */
 type Branch = {

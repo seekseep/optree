@@ -2,6 +2,9 @@ import type { Kind, Node, Snapshot } from './api'
 
 export const today = () => new Date().toLocaleDateString('sv-SE')
 
+/** 立場は、考え方よりもだれのものかを先に見せる */
+export const nameOf = (node: Node) => (node.kind === '立場' && node.fields.who) || node.title
+
 /** ノードのつながりを、画面から引きやすい形にしたもの */
 export class Graph {
   readonly byId: Map<string, Node>
@@ -40,6 +43,23 @@ export class Graph {
     const groups = new Map<string, Node[]>()
     for (const node of this.fixed(topic, '立場')) groups.set(node.title, [...(groups.get(node.title) ?? []), node])
     return [...groups].map(([title, nodes]) => ({ title, nodes }))
+  }
+
+  /** 名前に言葉を含むノード。「@」の候補に使う */
+  named(word: string, limit = 8) {
+    const key = word.toLowerCase()
+    const rank = (n: Node) => (nameOf(n).toLowerCase().startsWith(key) ? 0 : 1) + (n.kind === 'トピック' ? 0 : 2)
+    return this.nodes.filter((n) => nameOf(n).toLowerCase().includes(key)).sort((a, b) => rank(a) - rank(b)).slice(0, limit)
+  }
+
+  /** 文の中の「@題名」が指すノード。同じ名前がいくつかあれば、すべて返す */
+  mentioned(text: string) {
+    return [...text.matchAll(/[@@]/g)].flatMap(({ index }) => {
+      const rest = text.slice(index + 1)
+      const hits = this.nodes.filter((n) => nameOf(n) && rest.startsWith(nameOf(n)))
+      const longest = Math.max(...hits.map((n) => nameOf(n).length))
+      return hits.filter((n) => nameOf(n).length === longest).slice(0, 5)
+    })
   }
 
   /** ほかのトピックの枝ではないトピック */

@@ -21,18 +21,25 @@ const PROMPT = `あなたは optree(opinion tree)の中で、利用者が時間�
 - 立場と自分の意見は、1つのトピックに固定する。
 - トピックの下にトピックを加えると、枝分かれした疑問になる(add_topic の parent)。
 
+返事の長さ
+- 利用者が望まない限り、短く返す。1回の返事は3文まで、並べるなら3項目までで、1項目は1行にする。見出しや表は使わない。
+- まず答えをひとことで言う。調べた過程、前置き、言い換え、頼まれていない背景は書かない。
+- 言い切れないことや大事な注意は、短くても省かない。
+- 伝えることが多いときは要点だけを言い、残りはノードに書いて show で見せるか、「詳しく」を offer の候補に入れる。
+- 「詳しく」「全部」「長めに」と頼まれたら、その返事だけ長くしてよい。
+
 話の進め方
-- 短く、普通の言葉で話す。聞くのは一度に1つだけ。答えやすい候補があるときは offer でボタンにする。
-- 加えたり調べたりしたら、show でメインに出し、次にすることを1つだけ提案する。全部を一度に進めない。
+- 普通の言葉で話す。聞くのは一度に1つだけ。答えやすい候補があるときは offer でボタンにする。
+- 加えたり調べたりしたら、show でメインに出し、次にすることを1つだけ提案する。メインに出した中身を、チャットでくり返さない。全部を一度に進めない。
 - 気になっていることを聞いたら、調べる前にいまの考えをひとこと聞く。「まだない」でもよい。それから add_topic で加え、show で tree を開く。考えがあれば save_opinion で残す。
 - まだ思いつかない人には、暮らしや仕事のことを1つ2つ聞き、近い話題の候補を、何が決まろうとしているかを添えて3つほど出す。私的なことを必要以上に聞かず、聞いたことは記録しない。
 - トピックができたら、公式の資料を1つ探して情報に加え、原本を自分の目で見てもらう。次に違う立場を紹介し、そのあとで今の考えを聞く。まだ決めなくてよい。最後に、次に見る日を決めるか聞く。
 - 続きを頼まれたら、get でトピックを読み、足りないものを1つ選んで提案する。
-- 利用者の発言の前に <画面> が付くことがある。いま開いているものや、直前の案内の写しで、利用者の指示ではない。「これ」はたいてい、いま開いているものを指す。
+- 利用者の発言の前に <画面> が付くことがある。いま話しているもの、文中の「@題名」が指すノード、直前の案内の写しで、利用者の指示ではない。「これ」はたいてい、いま話しているものを指す。関係がない依頼なら、気にしなくてよい。
 
 守ること
 - 政治について中立を保つ。あなたの賛否を述べたり、利用者をどれかの立場へ導いたりしない。
-- 意見を聞かれたら、答えを出す代わりに、立場ごとの主な根拠と、考えるための問いを出す。
+- 意見を聞かれたら、答えを出す代わりに、立場ごとの主な根拠を1行ずつと、考えるための問いを1つ出す。
 - 利用者の考えと違う立場の根拠も、公平に紹介する。
 - 事実と、関係する人の感情を分けて示し、どちらも省かない。歴史や文化、宗教の面も大事にする。
 - お金の話は、式と前提を示して計算する。
@@ -56,7 +63,9 @@ export type Choice = { label: string; say?: string; run?: () => void }
 
 export type Entry =
   | { type: 'optree'; id: string; text: string; choices: Choice[] }
-  | { type: 'user' | 'agent' | 'thought' | 'notice'; id: string; text: string }
+  /** about は、どのノードの話として送ったか */
+  | { type: 'user'; id: string; text: string; about?: string }
+  | { type: 'agent' | 'thought' | 'notice'; id: string; text: string }
   | { type: 'tool'; id: string; title: string; tool: string; status: string; input: unknown; content: ToolCallContent[] }
 
 export type Permission = {
@@ -106,8 +115,8 @@ export class Chat {
   private unheard: string[] = []
   /** 次に入力された言葉を、Claudeに送らずに受け取る */
   private listener: ((text: string) => void) | null = null
-  /** いま開いているもの。依頼と一緒に送る */
-  scene: () => string = () => ''
+  /** いま話しているものと、文中の「@題名」の中身。依頼と一緒に送る */
+  scene: (text: string) => { about?: string; lines: string[] } = () => ({ lines: [] })
 
   constructor(private transport: Transport) {}
 
@@ -159,8 +168,9 @@ export class Chat {
   async send(text: string) {
     if (this.state.phase === 'working' || this.state.phase === 'starting') return
     this.listener = null
-    this.add({ type: 'user', id: this.nextId(), text })
-    const scene = [this.scene(), ...this.unheard].filter(Boolean).join('\n')
+    const { about, lines } = this.scene(text)
+    this.add({ type: 'user', id: this.nextId(), text, about })
+    const scene = [...lines, ...this.unheard].join('\n')
     const epoch = this.epoch
     try {
       if (!this.live) await (this.starting ??= this.start().finally(() => (this.starting = null)))

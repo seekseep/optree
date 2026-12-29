@@ -1,13 +1,15 @@
-import { ArrowUpIcon, SquareIcon, SquarePenIcon } from 'lucide-react'
-import { Fragment, useContext, useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { SquarePenIcon } from 'lucide-react'
+import { Fragment, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import type { Node } from '@/lib/api'
 import type { Chat, Choice, Entry, Permission } from '@/lib/chat'
+import { nameOf } from '@/lib/graph'
 import { UiContext } from '@/lib/ui'
 import { cn } from '@/lib/utils'
+import { Composer } from './composer'
 import { Logo } from './logo'
 import { Markdown } from './markdown'
-import { nameOf } from './parts'
+
 
 const TOOL_NAMES: Record<string, string> = {
   search: 'ノードをさがす', get: 'ノードを読む', show: '画面を開く', read_original: '原本を読む', add_highlights: '注意点の候補を付ける',
@@ -90,7 +92,11 @@ function choicesOf(entry: Entry): Choice[] {
 
 function Line({ entry }: { entry: Entry }) {
   switch (entry.type) {
-    case 'user': return <div className="bg-muted ml-8 rounded-lg px-3 py-2 whitespace-pre-wrap wrap-anywhere">{entry.text}</div>
+    case 'user': return (
+      <div className="bg-muted ml-8 rounded-lg px-3 py-2 whitespace-pre-wrap wrap-anywhere">
+        {entry.about && <span className="text-primary mr-1.5 text-xs">@{entry.about}</span>}{entry.text}
+      </div>
+    )
     case 'optree': return <div><p className="text-muted-foreground mb-1 flex items-center gap-1.5 text-xs"><Logo className="text-primary size-4" />optree</p><Markdown text={entry.text} /></div>
     case 'agent': return <Markdown text={entry.text} />
     case 'notice': return <p className="text-muted-foreground">{entry.text}</p>
@@ -108,17 +114,19 @@ function Line({ entry }: { entry: Entry }) {
   }
 }
 
-export function ChatPanel({ chat, draft, setDraft, onRestart }: {
+export function ChatPanel({ chat, draft, setDraft, about, onDetach, onRestart }: {
   chat: Chat
   draft: string
   setDraft: (text: string) => void
+  /** いま話しているノード */
+  about: Node | null
+  onDetach: () => void
   onRestart: () => void
 }) {
   const state = useSyncExternalStore(chat.subscribe, chat.getState)
   const end = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const ui = useContext(UiContext)
   // 答えのボタンは、利用者が次の言葉を送るまで出しておく
   const since = state.entries.slice(state.entries.findLastIndex((e) => e.type === 'user') + 1)
   const choices = choicesOf(since.findLast((e) => choicesOf(e).length > 0) ?? since[0] ?? NOTHING)
@@ -132,12 +140,6 @@ export function ChatPanel({ chat, draft, setDraft, onRestart }: {
     follow.current = true
     setDraft('')
     chat.enter(text)
-  }
-  const onKeyDown = (event: KeyboardEvent) => {
-    // 日本語の変換を確定するEnterでは送らない(SafariはkeyCode 229で分かる)
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
-    event.preventDefault()
-    send()
   }
 
   return (
@@ -163,15 +165,7 @@ export function ChatPanel({ chat, draft, setDraft, onRestart }: {
           <div ref={end} />
         </div>
       </div>
-      <div className="border-t p-3">
-        <div className="relative">
-          <Textarea aria-label="チャットに書く" placeholder={ui ? '聞きたいこと、したいことを書く' : '答えを書く'} rows={3} className="max-h-60 resize-none pr-12"
-            value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={onKeyDown} />
-          {state.phase === 'working'
-            ? <Button size="icon-sm" className="absolute right-2 bottom-2" aria-label="止める" onClick={() => chat.cancel()}><SquareIcon /></Button>
-            : <Button size="icon-sm" className="absolute right-2 bottom-2" aria-label="送る" disabled={busy || !draft.trim()} onClick={send}><ArrowUpIcon /></Button>}
-        </div>
-      </div>
+      <Composer draft={draft} setDraft={setDraft} phase={state.phase} about={about} onDetach={onDetach} onSend={send} onStop={() => chat.cancel()} />
     </section>
   )
 }

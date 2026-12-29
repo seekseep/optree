@@ -49,14 +49,14 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
   if (lacking.length) {
     const again = { label: '入れたので、もう一度調べる', run: () => void greet(host, snapshot, fresh) }
     const names = lacking.map((t) => t.name).join('、')
-    return chat.say(`このPCに ${names} が必要です。調べたり記録したりするのはClaudeで、これが無いとつながりません。右のツリーを見るだけなら、このまま使えます。`, [
+    return chat.say(`Claudeにつなぐには、このPCに ${names} が必要です。`, [
       ...lacking.map((t) => ({ label: `${t.name}の入れ方を見る`, run: () => { void openUrl(t.help); chat.say('入れ方のページをブラウザで開きました。', [again]) } })),
       again,
     ])
   }
 
   if (snapshot.migrated) {
-    chat.say('データを新しい形に写しました。1つのことを1つのファイルにして、「nodes」フォルダに入れています。元のファイルは変えずに残してあります。')
+    chat.say('データを新しい形で「nodes」フォルダに写しました。元のファイルはそのまま残っています。')
   }
 
   const graph = graphOf(snapshot)
@@ -76,7 +76,7 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
 
   const due = graph.due()[0]
   const last = graph.byId.get(localStorage.getItem(lastKey(snapshot.root)) ?? '')
-  const topic = due ?? (last?.kind === 'トピック' ? last : undefined)
+  const topic = due ?? (last?.kind === 'トピック' ? last : topics.length === 1 ? topics[0] : undefined)
   const other: Choice = {
     label: '別のことを始める',
     run: () => chat.say('わかりました。何をしますか？', [begin, wander]),
@@ -98,6 +98,6 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
   ])
 
   function explain() {
-    chat.say('optreeは、気になることを1つ選び、時間をかけて自分の意見を作るための道具です。\n\n- **自分の目で見る**: 発表や記事の原本を、右の画面で開いて確かめます\n- **他の立場を知る**: だれがどう考えているかを、枝にして並べます\n- **継続して見る**: 考えを残しておき、日を置いて見直します\n\n調べる、記録する、画面を開く、はここで頼めます。意見を決めるのは自分です。', [begin, wander])
+    chat.say('気になることを調べて、自分の意見を作る道具です。\n\n- 発表や記事の原本を、自分の目で確かめる\n- 違う立場の考えを知る\n- 日を置いて、考えを見直す\n\n調べることも記録することも、ここで頼めます。', [begin, wander])
   }
 }

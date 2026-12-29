@@ -1,19 +1,18 @@
 import { listen } from '@tauri-apps/api/event'
-import { ArrowLeftIcon, ChevronRightIcon, MessageSquareIcon, PanelLeftCloseIcon } from 'lucide-react'
+import { ChevronRightIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChatPanel } from '@/components/chat-panel'
 import { Logo } from '@/components/logo'
-import { nameOf } from '@/components/parts'
 import { Sidebar } from '@/components/sidebar'
 import { Tree } from '@/components/tree'
 import { Button } from '@/components/ui/button'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { api, type Snapshot } from '@/lib/api'
+import { api, type Node, type Snapshot } from '@/lib/api'
 import { Chat } from '@/lib/chat'
-import { graphOf, type Graph } from '@/lib/graph'
+import { graphOf, nameOf, type Graph } from '@/lib/graph'
 import { askFolder, greet, remember, type Host } from '@/lib/guide'
 import { tauriTransport } from '@/lib/transport'
 import { UiContext, type Ui, type View } from '@/lib/ui'
@@ -54,6 +53,7 @@ export function App() {
   const [stack, setStack] = useState<View[]>([HOME])
   const [chatOpen, setChatOpen] = useState(true)
   const [draft, setDraft] = useState('')
+  const [detached, setDetached] = useState<string | null>(null)
   const [words, setWords] = useState('')
   const graph = useMemo(() => snapshot && graphOf(snapshot), [snapshot])
 
@@ -109,14 +109,25 @@ export function App() {
     return () => stops.forEach((s) => void s.then((stop) => stop()))
   }, [reload, go])
 
-  // いま見ているものをClaudeに伝え、「これ」で話が通じるようにする
-  const topicId = graph && 'id' in view && view.id ? (graph.byId.get(view.id)!.fixed ?? view.id) : undefined
+  // いま見ているノードの話として送り、「これ」で通じるようにする。入力欄で外したら、別の画面を開くまでは付けない
+  const current = graph && 'id' in view && view.id ? graph.byId.get(view.id) : undefined
+  const about = current && detached !== keyOf(view) ? current : null
+  const topicId = current?.fixed ?? current?.id
+  useEffect(() => { setDetached((key) => (key === keyOf(view) ? key : null)) }, [view])
   useEffect(() => {
-    if (!graph || !snapshot) return
-    const node = 'id' in view && view.id ? graph.byId.get(view.id) : undefined
-    chat.scene = () => (node ? `いま開いているもの: ${node.id} ${node.kind}「${node.title}」(${view.name === 'original' ? '原本' : view.name === 'tree' ? 'ツリー' : '中身'})` : '')
-    if (topicId && graph.byId.get(topicId)?.kind === 'トピック') remember(snapshot.root, topicId)
-  }, [graph, snapshot, view, topicId])
+    if (snapshot && topicId && graph?.byId.get(topicId)?.kind === 'トピック') remember(snapshot.root, topicId)
+  }, [graph, snapshot, topicId])
+  chat.scene = (text) => {
+    const line = (n: Node) => `${n.id} ${n.kind}「${n.title}」`
+    const shape = view.name === 'original' ? '原本' : view.name === 'tree' ? 'ツリー' : '中身'
+    return {
+      about: about ? nameOf(about) : undefined,
+      lines: [
+        ...(about ? [`いま話しているもの: ${line(about)}(${shape}を開いている)`] : []),
+        ...(graph?.mentioned(text) ?? []).map((n) => `文中の「@${nameOf(n)}」: ${line(n)}`),
+      ],
+    }
+  }
 
   const send = useCallback((text: string) => {
     setChatOpen(true)
@@ -153,7 +164,7 @@ export function App() {
             <ResizableHandle />
           </>}
           {chatOpen && <>
-            <ResizablePanel id="chat" defaultSize="24rem" minSize="18rem" maxSize="44rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} onRestart={restart} /></ResizablePanel>
+            <ResizablePanel id="chat" defaultSize="24rem" minSize="18rem" maxSize="44rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} about={about} onDetach={() => setDetached(keyOf(view))} onRestart={restart} /></ResizablePanel>
             <ResizableHandle />
           </>}
           <ResizablePanel id="main" minSize="26rem">
@@ -161,10 +172,9 @@ export function App() {
               <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
                 <Button size="icon-sm" variant="ghost" aria-label={chatOpen ? 'チャットを閉じる' : 'チャットを開く'} title={chatOpen ? 'チャットを閉じる' : 'チャットを開く'}
                   aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
-                  {chatOpen ? <PanelLeftCloseIcon /> : <MessageSquareIcon />}
+                  {chatOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
                 </Button>
-                {ui && <>
-                  <Button size="sm" variant="ghost" disabled={shown.length < 2} onClick={() => setStack(shown.slice(0, -1))}><ArrowLeftIcon />戻る</Button>
+                {ui && (
                   <ol aria-label="重なっている画面" className="flex min-w-0 flex-1 items-center gap-1">
                     {shown.map((v, i) => {
                       const last = i === shown.length - 1
@@ -180,7 +190,7 @@ export function App() {
                       )
                     })}
                   </ol>
-                </>}
+                )}
               </header>
               <div className="relative min-h-0 flex-1">
                 {!ui ? <Before /> : shown.map((v, i) => {
