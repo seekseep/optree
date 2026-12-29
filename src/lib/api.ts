@@ -24,7 +24,7 @@ export type Highlight = {
   item: string; id: string; kind: Mark; by: '自分' | 'Claude'; candidate: boolean; date: string; url: string
   capture: string; quote: string; note: string
 }
-/** 魚拓。残したときのページの写し */
+/** スナップショット。残したときのページの写し */
 export type Capture = { item: string; path: string; date: string; url: string }
 /** トピックの候補。公式の一覧から集めたもの */
 export type Candidate = {

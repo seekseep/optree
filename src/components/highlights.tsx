@@ -48,7 +48,7 @@ export function HighlightList({ highlights, captures, missing, busy, onReveal, o
             <button className="hover:bg-muted/60 focus-visible:ring-ring/50 w-full rounded-r-md text-left outline-none focus-visible:ring-2" onClick={() => onReveal(h)}>
               <Quote highlight={h} note={h.candidate} short />
             </button>
-            {missing.includes(h.id) && <p className="text-muted-foreground mt-1 text-xs leading-5">開いているページには見つかりません。押すと魚拓で開きます。</p>}
+            {missing.includes(h.id) && <p className="text-muted-foreground mt-1 text-xs leading-5">開いているページには見つかりません。押すとスナップショットで開きます。</p>}
             {h.candidate ? (
               <div className="mt-2 flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => onKeep(h)}>残す</Button>
@@ -66,8 +66,8 @@ export function HighlightList({ highlights, captures, missing, busy, onReveal, o
       <Button variant="outline" disabled={busy} onClick={onAsk}><SparklesIcon />Claudeに注意点を探してもらう</Button>
       <section className="border-t pt-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold">魚拓</h2>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={onSave}>魚拓を残す</Button>
+          <h2 className="font-semibold">スナップショット</h2>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={onSave}>スナップショットを残す</Button>
         </div>
         <p className="text-muted-foreground mt-1 text-xs leading-5">ページが消えたり変わったりしても読める写し。ハイライトを付けると自動で残ります。</p>
         <ul className="mt-2 grid gap-1">

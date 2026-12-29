@@ -288,7 +288,7 @@ pub fn migrate(root: &Path) -> Result<()> {
     io(fs::rename(&temp, root.join("nodes")), &temp)
 }
 
-/// ハイライトと魚拓も、新しい番号の名前で写す
+/// ハイライトとスナップショットも、新しい番号の名前で写す
 fn copy_marks(root: &Path, items: &[Item], ids: &Ids) -> Result<()> {
     let list = root.join("snapshots/README.md");
     let mut rows = String::new();
@@ -299,7 +299,7 @@ fn copy_marks(root: &Path, items: &[Item], ids: &Ids) -> Result<()> {
         if marks.is_file() {
             let text = read(&marks)?
                 .replacen(&format!("# {old} "), &format!("# {new} "), 1)
-                .replace(&format!("- 魚拓: snapshots/{old}/"), &format!("- 魚拓: snapshots/{new}/"));
+                .replace(&format!("- 魚拓: snapshots/{old}/"), &format!("- スナップショット: snapshots/{new}/"));
             write(&root.join(format!("highlights/{new}.md")), &text)?;
         }
         let from = root.join("snapshots").join(old);

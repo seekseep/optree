@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Url
 
 const LABEL: &str = "original";
 const MAIN: &str = "main";
-/// 魚拓を開くためのURLの種類。Windowsでは http://snapshot.localhost/ になる
+/// スナップショットを開くためのURLの種類。Windowsでは http://snapshot.localhost/ になる
 pub const CAPTURE_SCHEME: &str = "snapshot";
 /// 原本のページの中で動かす処理。ページからアプリを呼ぶ道は作らず、結果を受け取るだけにする
 const PAGE_JS: &str = include_str!("page.js");
@@ -127,7 +127,7 @@ pub fn close(app: &AppHandle) -> Result<()> {
     app.get_webview(LABEL).map_or(Ok(()), |view| view.close().map_err(err))
 }
 
-/// 魚拓を画面に渡す。写しの中のスクリプトや外への通信は止める
+/// スナップショットを画面に渡す。写しの中のスクリプトや外への通信は止める
 pub fn serve_capture(store: Result<Store>, path: &str) -> tauri::http::Response<Vec<u8>> {
     let page = store.and_then(|s| s.capture_html(&format!("snapshots{path}")));
     let (status, body) = match page {
@@ -147,10 +147,10 @@ pub fn open_capture(app: &AppHandle, store: &Store, path: &str) -> Result<()> {
     store.capture_html(path)?;
     let base = if cfg!(windows) { "http://snapshot.localhost" } else { "snapshot://localhost" };
     let url = format!("{base}{}", path.trim_start_matches("snapshots"));
-    current(app)?.navigate(url.parse().map_err(|_| "魚拓を開けません")?).map_err(err)
+    current(app)?.navigate(url.parse().map_err(|_| "スナップショットを開けません")?).map_err(err)
 }
 
-/// 魚拓を開いているときに、そのファイルの場所を返す
+/// スナップショットを開いているときに、そのファイルの場所を返す
 fn capture_path(url: &Url) -> Option<String> {
     let host = url.host_str().unwrap_or_default();
     (url.scheme() == CAPTURE_SCHEME || host == "snapshot.localhost").then(|| format!("snapshots{}", url.path()))
@@ -186,13 +186,13 @@ pub fn fit(app: &AppHandle) -> Result<()> {
     if ratio < 0.99 { view.set_zoom(ratio.max(MIN_ZOOM)).map_err(err) } else { Ok(()) }
 }
 
-/// 今のページの魚拓を残す。魚拓を見ているときは、その魚拓を返す
+/// 今のページのスナップショットを残す。スナップショットを見ているときは、そのスナップショットを返す
 pub fn capture(app: &AppHandle, store: &Store, item: &str) -> Result<Capture> {
     let view = current(app)?;
     let url = view.url().map_err(err)?;
     if let Some(path) = capture_path(&url) {
         let known = store.captures().into_iter().find(|c| c.path == path && c.item == item);
-        return known.ok_or("魚拓の一覧に無いファイルです".into());
+        return known.ok_or("スナップショットの一覧に無いファイルです".into());
     }
     let text: String = ask(&view, "text", Value::Null)?;
     if let Some(same) = store.same_capture(item, url.as_str(), &text) {
@@ -202,7 +202,7 @@ pub fn capture(app: &AppHandle, store: &Store, item: &str) -> Result<Capture> {
     store.save_capture(item, url.as_str(), &page)
 }
 
-/// ページで選ばれている文に印を付ける。魚拓がまだ無いか、ページが変わっていれば、先に魚拓を残す
+/// ページで選ばれている文に印を付ける。スナップショットがまだ無いか、ページが変わっていれば、先にスナップショットを残す
 pub fn highlight(app: &AppHandle, store: &Store, item: &str, kind: &str) -> Result<String> {
     let passage: Passage = ask(&current(app)?, "selection", Value::Null)?;
     let capture = capture(app, store, item)?;
@@ -214,7 +214,7 @@ pub fn paint(app: &AppHandle, store: &Store, item: &str) -> Result<Vec<String>> 
     let view = current(app)?;
     let url = view.url().map_err(err)?;
     let page = match capture_path(&url) {
-        Some(path) => store.captures().into_iter().find(|c| c.path == path).ok_or("魚拓の一覧に無いファイルです")?.url,
+        Some(path) => store.captures().into_iter().find(|c| c.path == path).ok_or("スナップショットの一覧に無いファイルです")?.url,
         None => url.to_string(),
     };
     let all: Vec<Highlight> = store.highlights(&mut vec![]).into_iter().filter(|h| h.item == item).collect();

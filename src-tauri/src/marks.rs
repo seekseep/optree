@@ -1,5 +1,5 @@
-//! 原本に付けるハイライトと、その根拠として残す魚拓(ページの写し)。
-//! ハイライトは highlights/N001.md に1件1見出しで、魚拓は snapshots/N001/ に置き、一覧を snapshots/README.md に書く。
+//! 原本に付けるハイライトと、その根拠として残すスナップショット(ページの写し)。
+//! ハイライトは highlights/N001.md に1件1見出しで、スナップショットは snapshots/N001/ に置き、一覧を snapshots/README.md に書く。
 
 use crate::store::*;
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ const CLAUDE: &str = "Claude";
 const CANDIDATE: &str = "候補";
 const KEPT: &str = "残す";
 const LIST: &str = "snapshots/README.md";
-const LIST_HEADER: &str = "# 魚拓の一覧\n\nハイライトを付けたときなどに残した、原本のページの写し。前の写しは消さず、変わっていれば新しく残す。\n\n| 情報 | 魚拓 | 残した日時 | 元のURL |\n|---|---|---|---|\n";
+const LIST_HEADER: &str = "# スナップショットの一覧\n\nハイライトを付けたときなどに残した、原本のページの写し。前の写しは消さず、変わっていれば新しく残す。\n\n| 根拠 | スナップショット | 残した日時 | 元のURL |\n|---|---|---|---|\n";
 /// 写しの中では、スクリプトも外への通信も一切動かさない
 pub const CAPTURE_CSP: &str =
     "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
@@ -118,7 +118,8 @@ fn parse(item: &str, text: &str) -> Vec<Highlight> {
                 "状態" => h.candidate = value == CANDIDATE,
                 "日付" => h.date = value,
                 "URL" => h.url = value,
-                "魚拓" => h.capture = value,
+                // 前の版は「魚拓」と書いていた
+                "スナップショット" | "魚拓" => h.capture = value,
                 "前" => h.before = value,
                 "後" => h.after = value,
                 _ => {}
@@ -137,7 +138,7 @@ fn render(item: &str, highlights: &[Highlight]) -> String {
     for h in highlights {
         let state = if h.candidate { CANDIDATE } else { KEPT };
         text.push_str(&format!(
-            "\n## {}\n\n- 種類: {}\n- 付けた人: {}\n- 状態: {state}\n- 日付: {}\n- URL: {}\n- 魚拓: {}\n- 前: {}\n- 後: {}\n\n> {}\n",
+            "\n## {}\n\n- 種類: {}\n- 付けた人: {}\n- 状態: {state}\n- 日付: {}\n- URL: {}\n- スナップショット: {}\n- 前: {}\n- 後: {}\n\n> {}\n",
             h.id, h.kind, h.by, h.date, h.url, h.capture, h.before, h.after, h.quote
         ));
         if !h.note.is_empty() {
@@ -197,7 +198,7 @@ impl Store {
             && name.strip_suffix(".html").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '-')));
         let full = self.root().join(path);
         if !valid || full.is_symlink() || !full.is_file() {
-            return Err(format!("魚拓がありません: {path}"));
+            return Err(format!("スナップショットがありません: {path}"));
         }
         Ok(full)
     }
@@ -226,10 +227,10 @@ impl Store {
         self.item_exists(item)?;
         web_url(url)?;
         if squash(&page.text).is_empty() {
-            return Err("ページに読める文章がないので、魚拓を残せません".into());
+            return Err("ページに読める文章がないので、スナップショットを残せません".into());
         }
         if page.html.len() > MAX_HTML || page.text.len() > MAX_TEXT {
-            return Err("ページが大きすぎるので、魚拓を残せません".into());
+            return Err("ページが大きすぎるので、スナップショットを残せません".into());
         }
         let _lock = self.lock()?;
         if let Some(same) = self.same_capture(item, url, &page.text) {
@@ -323,7 +324,7 @@ impl Store {
                 return Err(format!("文は{MAX_QUOTE}文字までにしてください: {}", point.quote));
             }
             let passage = locate(&text, &point.quote)
-                .ok_or(format!("魚拓に無い文です。read_original の文をそのまま写してください: {}", point.quote))?;
+                .ok_or(format!("スナップショットに無い文です。read_original の文をそのまま写してください: {}", point.quote))?;
             found.push((passage, &point.note));
         }
         self.edit_highlights(item, |list| {
@@ -340,7 +341,7 @@ impl Store {
     fn latest_capture(&self, item: &str) -> Result<Capture> {
         self.item_exists(item)?;
         self.captures().into_iter().rfind(|c| c.item == item).ok_or(format!(
-            "{item} の魚拓がまだありません。show で original を開き、利用者に「魚拓を残す」を押してもらってください"
+            "{item} のスナップショットがまだありません。show で original を開き、利用者に「スナップショットを残す」を押してもらってください"
         ))
     }
 

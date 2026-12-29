@@ -523,7 +523,7 @@ impl Store {
         write(&self.root.join(format!("nodes/{}.md", node.id)), &render(node))
     }
 
-    /// 消したノードの番号は、魚拓やハイライトと混ざらないように使い回さない
+    /// 消したノードの番号は、スナップショットやハイライトと混ざらないように使い回さない
     fn next_id(&self) -> String {
         let names = ["nodes", "trash"].into_iter().filter_map(|d| fs::read_dir(self.root.join(d)).ok()).flatten();
         let max = names

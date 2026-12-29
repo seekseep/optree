@@ -228,6 +228,7 @@ fn old_folder(root: &Path) {
     put("data/D001.md", "---\nid: D001\ntopic: T001\nkind: 主張\nreliability: A\nsource: S01\ntitle: 緑\ndate: 2026-01-02\nurl: https://example.com/a\nretrieved: 2026-01-03\n---\n\n# 緑\n\n本文\n");
     put("snapshots/README.md", "# 魚拓\n\n| 情報 | 魚拓 | URL |\n|---|---|---|\n| D001 | [2026-01-03](D001/2026-01-03.html) | https://example.com/a |\n");
     put("snapshots/D001/2026-01-03.html", "<html></html>");
+    put("highlights/D001.md", "# D001 緑\n\n## H01\n\n- 種類: 大事\n- 付けた人: 自分\n- 状態: 残す\n- 日付: 2026-01-03\n- URL: https://example.com/a\n- 魚拓: snapshots/D001/2026-01-03.html\n- 前: \n- 後: \n\n> 緑\n");
     put("opinions/T001/2026-01-04.md", "---\ndate: 2026-01-04\nnext_review: 2026-02-04\nrefs: [D001]\n---\n\n## 考え\n\nよい\n\n## 理由\n\nD001のため\n");
 }
 
@@ -250,6 +251,13 @@ fn moves_old_folders_to_nodes() {
     assert_eq!((snap.nodes[4].fields["who"].as_str(), snap.nodes[4].fixed.as_deref()), ("甲会", Some("N007")));
     assert_eq!(snap.nodes[1].fields["url"], "https://example.com/S01");
     assert!(dir.path().join("snapshots/N003/2026-01-03.html").is_file());
+    assert_eq!(snap.highlights[0].capture, "snapshots/N003/2026-01-03.html");
+    let path = dir.path().join("highlights/N003.md");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("- スナップショット: snapshots/N003/"));
+    // 「魚拓」と書いた前の版のファイルも読める
+    fs::write(&path, text.replace("- スナップショット:", "- 魚拓:")).unwrap();
+    assert_eq!(store.snapshot().unwrap().highlights, snap.highlights);
     assert_eq!(fs::read(dir.path().join("topics/T001-park/README.md")).unwrap(), before);
     assert_eq!(fs::read_to_string(dir.path().join("README.md")).unwrap(), "# 利用者が書いた説明\n");
     // 2回目に開いても写し直さない
@@ -295,7 +303,7 @@ fn keeps_highlights_and_captures() {
     let page = |text: &str| Page { html: "<html><body>x</body></html>".into(), text: text.into() };
     let url = "https://example.com/a|b";
     let point = |quote: &str| Point { quote: quote.into(), note: "見込みの数字".into() };
-    assert!(store.propose_highlights("N003", "注意", &[point("二")]).unwrap_err().contains("魚拓を残す"));
+    assert!(store.propose_highlights("N003", "注意", &[point("二")]).unwrap_err().contains("スナップショットを残す"));
     let first = store.save_capture("N003", url, &page("予算は\n 1億円。来年も予算は1億円。")).unwrap();
     // 空白だけの違いや、ページ内の位置の違いでは残し直さない
     assert_eq!(store.save_capture("N003", &format!("{url}#top"), &page("予算は1億円。来年も 予算は1億円。")).unwrap(), first);

@@ -19,7 +19,7 @@ function inOrder<T>(work: () => Promise<T>) {
   return result
 }
 
-/** 魚拓を開いているときのURL。Windowsでは http になる */
+/** スナップショットを開いているときのURL。Windowsでは http になる */
 const CAPTURE_URL = /^(snapshot:\/\/localhost|http:\/\/snapshot\.localhost)\//
 
 /** 元のページと記録を並べ、自分の目で確かめる。ページは別のwebviewを左の枠に重ねて出す */
@@ -146,7 +146,7 @@ export function OriginalView({ item }: { item: Node }) {
         <Button size="icon-sm" variant="ghost" aria-label="前のページ" onClick={() => api.browserStep('back')}><ArrowLeftIcon /></Button>
         <Button size="icon-sm" variant="ghost" aria-label="次のページ" onClick={() => api.browserStep('forward')}><ArrowRightIcon /></Button>
         <Button size="icon-sm" variant="ghost" aria-label="読み直す" onClick={() => api.browserStep('reload')}><RotateCwIcon className={loading ? 'animate-spin' : ''} /></Button>
-        <div className="bg-muted text-muted-foreground min-w-0 flex-1 truncate rounded-md px-3 py-1.5 text-xs" title={viewing?.url ?? url}>{viewing ? `魚拓(${viewing.date} の写し)` : url}</div>
+        <div className="bg-muted text-muted-foreground min-w-0 flex-1 truncate rounded-md px-3 py-1.5 text-xs" title={viewing?.url ?? url}>{viewing ? `スナップショット(${viewing.date} の写し)` : url}</div>
         {viewing && <Button size="sm" variant="ghost" onClick={() => run(() => inOrder(() => api.browserOpen(viewing.url, bounds())))}>今のページを見る</Button>}
         <Button size="sm" variant="outline" disabled={busy} onClick={() => mark('大事')}><HighlighterIcon style={{ color: 'var(--mark-keep)' }} />大事</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => mark('注意')}><TriangleAlertIcon style={{ color: 'var(--mark-care)' }} />注意</Button>
@@ -177,7 +177,7 @@ export function OriginalView({ item }: { item: Node }) {
                 onNote={(h, note) => run(() => api.updateHighlight(item.id, h.id, { note }))}
                 onRemove={(h) => run(() => api.removeHighlight(item.id, h.id))}
                 onOpen={(c) => run(() => inOrder(() => api.captureOpen(c.path)))}
-                onSave={() => run(() => inOrder(() => api.captureSave(item.id)), '魚拓を残しました')} />
+                onSave={() => run(() => inOrder(() => api.captureSave(item.id)), 'スナップショットを残しました')} />
             </TabsContent>
           </Tabs>
         </aside>

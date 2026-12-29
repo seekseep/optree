@@ -52,7 +52,7 @@ fn tools() -> Vec<Value> {
         tool("offer", "直前の問いかけへの答えの候補を、押せるボタンで出す。利用者は文章でも答えられる。返事は次の発言で届くので、出したら話を終える", true,
             json!({ "options": { "type": "array", "minItems": 2, "maxItems": 5, "items": { "type": "string" },
                                  "description": "利用者がそのまま言える短い言葉。賛否を誘わない" } }), &["options"]),
-        tool("read_original", "原本の本文を、最後に残した魚拓から読む。長いページは分けて返すので、next が無くなるまで offset を変えて読む", true,
+        tool("read_original", "原本の本文を、最後に残したスナップショットから読む。長いページは分けて返すので、next が無くなるまで offset を変えて読む", true,
             json!({ "id": text("根拠の番号"), "offset": { "type": "integer", "minimum": 0 } }), &["id"]),
         tool("add_highlights", "原本の文に、ハイライトの候補を付ける。残すか消すかは利用者が画面で決める", false,
             json!({ "id": text("根拠の番号"), "kind": choice(&MARKS),
