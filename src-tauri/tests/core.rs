@@ -2,7 +2,6 @@ use optree_lib::index::{Index, Query};
 use optree_lib::store::*;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
 
 fn node(kind: &str, title: &str, fields: &[(&str, &str)], refs: &[&str], parent: &str) -> NewNode {
     NewNode {
