@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Page } from '@/components/parts'
+import { PlaceHelp } from '@/components/place-help'
 import { PlaceInput } from '@/components/places'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -49,7 +50,11 @@ export function ProfileView({ onSaved }: { onSaved: () => void }) {
         <div className="mt-5 grid gap-4">
           {PROFILE_ITEMS.map((key) => (
             <div key={key} className="grid gap-1.5">
-              <Label htmlFor={`profile-${key}`}>{FIELDS[key].label}<span className="text-muted-foreground text-xs font-normal">{FIELDS[key].use}</span></Label>
+              <div className="flex h-6 items-center gap-2">
+                <Label htmlFor={`profile-${key}`}>{FIELDS[key].label}</Label>
+                {key === 'area' && <span className="-mx-1.5 flex"><PlaceHelp /></span>}
+                <span className="text-muted-foreground text-xs">{FIELDS[key].use}</span>
+              </div>
               {key === 'area'
                 ? <PlaceInput {...field(key)} onValue={(value) => setEdit({ ...edit, [key]: value })} />
                 : <Input {...field(key)} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} />}

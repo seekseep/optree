@@ -78,7 +78,7 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
     run: () => chat.say('わかりました。何をしますか？', [find, begin]),
   }
   if (!topic) {
-    return chat.say(`こんにちは。トピックが${topics.length}件あります。右のツリーから選ぶか、何をしたいか教えてください。`, [find, begin])
+    return chat.say(`こんにちは。トピックが${topics.length}件あります。ツリーから選ぶか、何をしたいか教えてください。`, [find, begin])
   }
   if (due) {
     return chat.say(`おかえりなさい。「${due.title}」を見直す日が来ました。前に書いた意見を、いまの目で読み直しませんか？`, [
@@ -89,7 +89,7 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
   const missing = graph.missing(topic)
   chat.say(`おかえりなさい。前回は「${topic.title}」を見ていました。${missing}続きをしますか？`, [
     { label: '続きをする', say: `${topic.id}「${topic.title}」の続きをしたいです。次にすることを1つ提案してください。` },
-    { label: 'ツリーを見る', run: () => { go({ name: 'tree', id: topic.id }); chat.say('右に開きました。気になるところがあれば聞いてください。') } },
+    { label: 'ツリーを見る', run: () => { go({ name: 'tree', id: topic.id }); chat.say('ツリーを開きました。気になるところがあれば聞いてください。') } },
     other,
   ])
 

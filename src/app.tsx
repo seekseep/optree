@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event'
-import { ChevronRightIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronRightIcon, PanelRightCloseIcon, PanelRightOpenIcon, XIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChatPanel } from '@/components/chat-panel'
@@ -29,8 +29,12 @@ const HOME: View = { name: 'tree' }
 
 const keyOf = (view: View) => `${view.name}:${'id' in view ? (view.id ?? '') : ''}`
 
-/** 上に重ねる。もう重なっている画面なら、そこまで戻る */
+/** 前の画面の上に、モーダルで重ねて見せる画面 */
+const isModal = (view: View) => view.name === 'node' || view.name === 'original'
+
+/** 上に重ねる。もう重なっている画面なら、そこまで戻る。ツリーなどを開くときは、モーダルを片付ける */
 function push(stack: View[], view: View) {
+  if (!isModal(view)) stack = stack.filter((v) => !isModal(v))
   const at = stack.findIndex((v) => keyOf(v) === keyOf(view))
   return at >= 0 ? stack.slice(0, at + 1) : [...stack, view]
 }
@@ -67,8 +71,24 @@ export function App() {
   // 消されたノードの画面は片付ける
   const shown = stack.filter((v) => !('id' in v) || !v.id || graph?.byId.has(v.id))
   const view = shown.at(-1) ?? HOME
+  const base = shown.filter((v) => !isModal(v))
+  const modal = shown.filter(isModal)
+  const isOpen = modal.length > 0
 
   const go = useCallback((next: View) => setStack((s) => push(s, next)), [])
+  const close = useCallback(() => setStack((s) => s.filter((v) => !isModal(v))), [])
+  const sheet = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!isOpen) return
+    // チャットを書いている途中で開いたときは、そのまま書き続けられるようにする
+    if (!(document.activeElement instanceof HTMLTextAreaElement)) sheet.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      const writing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+      if (event.key === 'Escape' && !event.defaultPrevented && !writing) close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isOpen, close])
   /** メニューから開くときは、重ねた画面を片付ける。トピックのほかは、一番下の画面になる */
   const start = useCallback((next: View) => setStack(['library', 'candidates', 'profile', 'settings'].includes(next.name) ? [next] : push([HOME], next)), [])
 
@@ -164,56 +184,74 @@ export function App() {
     return v.name === 'tree' ? <Tree node={node} /> : v.name === 'node' ? <NodeView node={node} /> : <OriginalView key={node.id} item={node} />
   }
 
+  const crumbs = (views: View[]) => graph && (
+    <ol aria-label="重なっている画面" className="flex min-w-0 flex-1 items-center gap-1">
+      {views.map((v, i) => {
+        const last = i === views.length - 1
+        return (
+          <Fragment key={keyOf(v)}>
+            {i > 0 && <ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />}
+            <li className={cn('min-w-0', last ? 'shrink' : 'shrink-[4]')}>
+              <button disabled={last} aria-current={last ? 'page' : undefined} title={titleOf(v, graph)}
+                className={cn('focus-visible:ring-ring/50 block w-full truncate rounded px-1 outline-none focus-visible:ring-2', last ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}
+                onClick={() => go(v)}>{titleOf(v, graph)}</button>
+            </li>
+          </Fragment>
+        )
+      })}
+    </ol>
+  )
+  const pages = (views: View[]) => views.map((v, i) => {
+    const top = i === views.length - 1
+    // 下の画面は、開いた枝や読んでいた位置を保つために残す。原本は別の窓を重ねるので、一番上のときだけ出す
+    if (!top && v.name === 'original') return null
+    return <div key={keyOf(v)} className={cn('bg-background absolute inset-0', !top && 'invisible')} inert={!top}>{render(v)}</div>
+  })
+  const chatButton = (
+    <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label={chatOpen ? 'チャットを閉じる' : 'チャットを開く'} title={chatOpen ? 'チャットを閉じる' : 'チャットを開く'}
+      aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
+      {chatOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
+    </Button>
+  )
+
   return (
     <UiContext value={ui}>
       <TooltipProvider delayDuration={300}>
         <ResizablePanelGroup orientation="horizontal">
-          {/* 原本を見ている間は、ページを広く見せるためにメニューを隠す */}
-          {view.name !== 'original' && <>
-            <ResizablePanel id="nav" defaultSize="14rem" minSize="11rem" maxSize="22rem"><Sidebar ui={ui} start={start} text={words} setText={setWords} /></ResizablePanel>
-            <ResizableHandle />
-          </>}
-          {chatOpen && <>
-            <ResizablePanel id="chat" defaultSize="24rem" minSize="18rem" maxSize="44rem"><ChatPanel chat={chat} draft={draft} setDraft={setDraft} about={about} onDetach={() => setDetached(keyOf(view))} onRestart={restart} /></ResizablePanel>
-            <ResizableHandle />
-          </>}
+          <ResizablePanel id="nav" defaultSize="14rem" minSize="11rem" maxSize="22rem">
+            <div className="h-full" inert={isOpen}><Sidebar ui={ui} start={start} text={words} setText={setWords} /></div>
+          </ResizablePanel>
+          <ResizableHandle />
           <ResizablePanel id="main" minSize="26rem">
-            <main className="flex h-full flex-col">
-              <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
-                <Button size="icon-sm" variant="ghost" aria-label={chatOpen ? 'チャットを閉じる' : 'チャットを開く'} title={chatOpen ? 'チャットを閉じる' : 'チャットを開く'}
-                  aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
-                  {chatOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-                </Button>
-                {ui && (
-                  <ol aria-label="重なっている画面" className="flex min-w-0 flex-1 items-center gap-1">
-                    {shown.map((v, i) => {
-                      const last = i === shown.length - 1
-                      return (
-                        <Fragment key={keyOf(v)}>
-                          {i > 0 && <ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden />}
-                          <li className={cn('min-w-0', last ? 'shrink' : 'shrink-[4]')}>
-                            <button disabled={last} aria-current={last ? 'page' : undefined} title={titleOf(v, ui.graph)}
-                              className={cn('focus-visible:ring-ring/50 block w-full truncate rounded px-1 outline-none focus-visible:ring-2', last ? 'font-medium' : 'text-muted-foreground hover:text-foreground')}
-                              onClick={() => setStack(shown.slice(0, i + 1))}>{titleOf(v, ui.graph)}</button>
-                          </li>
-                        </Fragment>
-                      )
-                    })}
-                  </ol>
-                )}
-              </header>
-              <div className="relative min-h-0 flex-1">
-                {!ui ? <Before /> : shown.map((v, i) => {
-                  const top = i === shown.length - 1
-                  // 下の画面は、開いた枝や読んでいた位置を保つために残す。原本は別の窓を重ねるので、一番上のときだけ出す
-                  if (!top && v.name === 'original') return null
-                  return <div key={keyOf(v)} className={cn('bg-background absolute inset-0', !top && 'invisible')} inert={!top}>{render(v)}</div>
-                })}
-              </div>
+            <main className="flex h-full flex-col" inert={isOpen}>
+              <header className="flex h-12 shrink-0 items-center gap-1 border-b pr-2 pl-3">{crumbs(base)}{chatButton}</header>
+              <div className="relative min-h-0 flex-1">{ui ? pages(base) : <Before />}</div>
             </main>
           </ResizablePanel>
+          {chatOpen && <>
+            <ResizableHandle />
+            <ResizablePanel id="chat" defaultSize="24rem" minSize="18rem" maxSize="44rem">
+              {/* 書きかけや読んでいた位置を保つため、同じチャットをモーダルの右側へ移して見せる */}
+              <div className={isOpen ? 'bg-background fixed inset-y-6 right-6 z-40 w-[26rem] overflow-hidden rounded-r-xl border-l' : 'h-full'}>
+                <ChatPanel chat={chat} draft={draft} setDraft={setDraft} about={about} onDetach={() => setDetached(keyOf(view))} onRestart={restart} />
+              </div>
+            </ResizablePanel>
+          </>}
         </ResizablePanelGroup>
-        <Toaster position="bottom-right" />
+        {ui && isOpen && <>
+          <div className="fixed inset-0 z-20 bg-black/50" onClick={close} />
+          <section ref={sheet} role="dialog" aria-label={titleOf(view, ui.graph)} tabIndex={-1}
+            className={cn('bg-background fixed inset-6 z-30 flex flex-col overflow-hidden rounded-xl shadow-2xl outline-none', chatOpen && 'pr-[26rem]', view.name === 'original' && 'rounded-bl-none')}>
+            <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+              <Button size="icon-sm" variant="ghost" aria-label="閉じる" title="閉じる" onClick={close}><XIcon /></Button>
+              {modal.length > 1 && <Button size="sm" variant="ghost" onClick={() => go(modal[modal.length - 2])}><ArrowLeftIcon />戻る</Button>}
+              {crumbs(modal)}{chatButton}
+            </header>
+            <div className="relative min-h-0 flex-1">{pages(modal)}</div>
+          </section>
+        </>}
+        {/* 右下はチャットの入力欄、左は原本のページに重なるので、右上に出す */}
+        <Toaster position="top-right" offset={{ top: 56, right: 16 }} />
       </TooltipProvider>
     </UiContext>
   )
@@ -226,7 +264,7 @@ function Before() {
       <div className="max-w-sm">
         <Logo className="text-primary mb-5 size-14" />
         <h1 className="text-2xl font-semibold tracking-tight">自分の意見の木を作る</h1>
-        <p className="text-muted-foreground mt-3 leading-7">左のチャットに答えていくと、争点ごとの意見とその根拠が、ここに枝になって増えていきます。</p>
+        <p className="text-muted-foreground mt-3 leading-7">右のチャットに答えていくと、争点ごとの意見とその根拠が、ここに枝になって増えていきます。</p>
       </div>
     </div>
   )

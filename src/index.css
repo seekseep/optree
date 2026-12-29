@@ -154,3 +154,6 @@
 .branches > li:only-child::after { display: none; }
 .branches::before { content: ''; @apply absolute left-0 h-px w-5; top: 1.25rem; background: var(--branch); }
 .tree { --branch: color-mix(in oklch, var(--primary) 45%, var(--background)); }
+
+/* 下に隠れた画面のスクロールバーが、上に重ねたモーダルに透けて出るのを防ぐ(WebKit) */
+[inert] * { scrollbar-width: none; }

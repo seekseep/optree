@@ -7,6 +7,7 @@ import { nameOf } from '@/lib/graph'
 import { UiContext } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { hint, KindIcon } from './parts'
+import { PlaceHelp } from './place-help'
 import { Places, usePlaces } from './places'
 
 /** カーソルの直前に書きかけの「@言葉」 */
@@ -76,6 +77,8 @@ export function Composer({ draft, setDraft, phase, about, asksPlace, onDetach, o
         </ul>
       )}
       <Places places={places} className="inset-x-3 bottom-full mb-1" />
+      {/* 原本のページは画面の手前に重なり、説明が隠れるので出さない */}
+      {asksPlace && ui?.view.name !== 'original' && <div className="mb-1"><PlaceHelp label="住民票のある場所を入れる理由" /></div>}
       <div className="border-input focus-within:border-ring focus-within:ring-ring/50 dark:bg-input/30 rounded-md border shadow-xs transition-[color,box-shadow] focus-within:ring-[3px]">
         {about && (
           <div className="flex px-2 pt-2">
