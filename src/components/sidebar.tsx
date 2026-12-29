@@ -1,4 +1,4 @@
-import { LibraryIcon, ListIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
+import { CircleUserIcon, LibraryIcon, ListIcon, SearchIcon, SettingsIcon, SproutIcon, TreesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Input } from '@/components/ui/input'
@@ -78,6 +78,9 @@ export function Sidebar({ ui, start, text, setText }: {
             </button>
             <button className={item(ui.view.name === 'library')} aria-current={ui.view.name === 'library' ? 'page' : undefined} onClick={() => start({ name: 'library' })}>
               <LibraryIcon className="text-muted-foreground size-4" />ライブラリ
+            </button>
+            <button className={item(ui.view.name === 'profile')} aria-current={ui.view.name === 'profile' ? 'page' : undefined} onClick={() => start({ name: 'profile' })}>
+              <CircleUserIcon className="text-muted-foreground size-4" />プロフィール
             </button>
             {ui.snapshot.candidates.length > 0 && (
               <button className={item(ui.view.name === 'candidates')} aria-current={ui.view.name === 'candidates' ? 'page' : undefined} onClick={() => start({ name: 'candidates' })}>

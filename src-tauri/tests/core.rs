@@ -369,7 +369,13 @@ fn keeps_profile_and_candidates_apart() {
     let text = store.set_profile(&items(&[("age", ""), ("work", "会社\n勤め")])).unwrap();
     assert!(text.ends_with("\n\n- 投票できる所: 見本市\n- 仕事: 会社 勤め\n"), "{text}");
     assert!(store.set_profile(&items(&[("party", "x")])).is_err());
-    assert!(store.write_profile("x", "古い").is_err());
+    // 利用者が書き足した行は、項目を直しても残る
+    let path = store.root().join("profile.md");
+    fs::write(&path, text + "- 趣味: 散歩\n").unwrap();
+    store.set_profile(&items(&[("area", "見本町")])).unwrap();
+    let profile = store.profile_items().unwrap();
+    assert_eq!((profile.items, profile.other), (items(&[("area", "見本町"), ("work", "会社 勤め")]), vec!["趣味: 散歩".into()]));
+    fs::write(&path, fs::read_to_string(&path).unwrap().replace("- 趣味: 散歩\n", "")).unwrap();
     let snap = store.snapshot().unwrap();
     assert!(snap.profile && !serde_json::to_string(&snap).unwrap().contains("勤め"));
     store.set_profile(&items(&[("area", ""), ("work", "")])).unwrap();

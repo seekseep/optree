@@ -49,7 +49,7 @@ function Notes({ title, help, placeholder, load, store, onSaved }: {
   )
 }
 
-export function SettingsView({ onOpen, onChanged }: { onOpen: (open: () => Promise<Snapshot>) => void; onChanged: (what: string, text: string) => void }) {
+export function SettingsView({ onOpen, onPreferences }: { onOpen: (open: () => Promise<Snapshot>) => void; onPreferences: (text: string) => void }) {
   const { snapshot } = useUi()
   const [status, setStatus] = useState<BackupStatus | null>(null)
   const [tools, setTools] = useState<Requirement[] | null>(null)
@@ -87,9 +87,7 @@ export function SettingsView({ onOpen, onChanged }: { onOpen: (open: () => Promi
             <Button size="sm" variant="outline" onClick={() => change('空のフォルダを選ぶ', api.createFolder)}>新しく作る</Button>
           </div>
         </section>
-        <Notes title="プロフィール" placeholder="例: - 投票できる所: 札幌市" load={api.profile} store={api.writeProfile} onSaved={(text) => onChanged('プロフィール', text)}
-          help="トピックの候補を選ぶときに、会話と一緒にClaudeに送ります。GitHubのバックアップには送りません。空にして保存すると消えます。" />
-        <Notes title="Claudeへの好み" placeholder="例: 数字には、いつの数字かを添える" load={api.preferences} store={api.writePreferences} onSaved={(text) => onChanged('好み', text)}
+        <Notes title="Claudeへの好み" placeholder="例: 数字には、いつの数字かを添える" load={api.preferences} store={api.writePreferences} onSaved={onPreferences}
           help="話し方や長さの好みです。チャットで「これからは〇〇して」と頼んでも残せます。" />
         <section>
           <h2 className="font-semibold">GitHubへのバックアップ</h2>

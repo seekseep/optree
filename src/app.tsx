@@ -21,6 +21,7 @@ import { CandidatesView } from '@/views/candidates'
 import { NodeView } from '@/views/node'
 import { LibraryView } from '@/views/library'
 import { OriginalView } from '@/views/original'
+import { ProfileView } from '@/views/profile'
 import { SettingsView } from '@/views/settings'
 
 const chat = new Chat(tauriTransport)
@@ -38,7 +39,7 @@ function push(stack: View[], view: View) {
 function commandToView({ view, id }: { view: string; id: string }): View | null {
   switch (view) {
     case 'home': return HOME
-    case 'library': case 'candidates': return { name: view }
+    case 'library': case 'profile': case 'candidates': return { name: view }
     case 'tree': case 'node': case 'original': return { name: view, id }
     default: return null
   }
@@ -47,6 +48,7 @@ function commandToView({ view, id }: { view: string; id: string }): View | null 
 function titleOf(view: View, graph: Graph) {
   if (view.name === 'settings') return '設定'
   if (view.name === 'library') return 'ライブラリ'
+  if (view.name === 'profile') return 'プロフィール'
   if (view.name === 'candidates') return 'トピックの候補'
   const node = view.id ? graph.byId.get(view.id) : undefined
   if (!node) return 'ツリー'
@@ -67,8 +69,8 @@ export function App() {
   const view = shown.at(-1) ?? HOME
 
   const go = useCallback((next: View) => setStack((s) => push(s, next)), [])
-  /** メニューから開くときは、重ねた画面を片付ける。ツリー、ライブラリ、候補は、一番下の画面になる */
-  const start = useCallback((next: View) => setStack(next.name === 'library' || next.name === 'candidates' ? [next] : push([HOME], next)), [])
+  /** メニューから開くときは、重ねた画面を片付ける。ツリー、ライブラリ、プロフィール、候補は、一番下の画面になる */
+  const start = useCallback((next: View) => setStack(['library', 'profile', 'candidates'].includes(next.name) ? [next] : push([HOME], next)), [])
 
   const reload = useCallback(async () => {
     try {
@@ -153,7 +155,8 @@ export function App() {
   }
 
   const render = (v: View) => {
-    if (v.name === 'settings') return <SettingsView onOpen={(run) => void open(run)} onChanged={(what, text) => chat.tell(`利用者が設定の画面で、${what}を次のように直しました。\n${text || '(なし)'}`)} />
+    if (v.name === 'settings') return <SettingsView onOpen={(run) => void open(run)} onPreferences={(text) => chat.tell(`利用者が設定の画面で、好みを次のように直しました。\n${text || '(なし)'}`)} />
+    if (v.name === 'profile') return <ProfileView onSaved={() => chat.tell('利用者が画面でプロフィールを直しました。前に読んだ内容は使わず、要るときに get_profile で読み直してください。')} />
     if (v.name === 'library') return <LibraryView />
     if (v.name === 'candidates') return <CandidatesView />
     const node = v.id ? graph!.byId.get(v.id) : undefined

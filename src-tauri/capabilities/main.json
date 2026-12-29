@@ -52,7 +52,7 @@
     "allow-preferences",
     "allow-write-preferences",
     "allow-profile",
-    "allow-write-profile",
+    "allow-set-profile",
     "allow-agent-requirements",
     "allow-agent-start",
     "allow-agent-send",

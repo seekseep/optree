@@ -40,6 +40,9 @@ export type Snapshot = {
   profile: boolean
   problems: string[]
 }
+export const PROFILE_ITEMS = ['area', 'age', 'gender', 'family', 'work'] as const
+/** other は、利用者がファイルに書き足した行 */
+export type Profile = { items: Partial<Record<(typeof PROFILE_ITEMS)[number], string>>; other: string[] }
 export type Query = { text: string; kind?: Kind; near?: string; limit?: number }
 export type NodePatch = { title?: string; body?: string; base?: string; fields?: Record<string, string>; checked?: boolean }
 export type Bounds = { x: number; y: number; width: number; height: number; viewport: number }
@@ -79,8 +82,9 @@ export const api = {
   backupSave: () => invoke<void>('backup_save'),
   preferences: () => invoke<string>('preferences'),
   writePreferences: (text: string, base: string) => invoke<void>('write_preferences', { text, base }),
-  profile: () => invoke<string>('profile'),
-  writeProfile: (text: string, base: string) => invoke<void>('write_profile', { text, base }),
+  profile: () => invoke<Profile>('profile'),
+  /** 渡した項目だけを書き換える。空にすると消す */
+  setProfile: (items: Profile['items']) => invoke<void>('set_profile', { items }),
   agentRequirements: () => invoke<Requirement[]>('agent_requirements'),
   agentStart: () => invoke<AgentStart>('agent_start'),
   agentSend: (generation: number, line: string) => invoke<void>('agent_send', { generation, line }),

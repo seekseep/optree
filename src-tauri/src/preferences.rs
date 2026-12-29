@@ -3,6 +3,7 @@
 //! プロフィールは profile.md にだけ書き、トピックの候補を選ぶときに道具で読む。バックアップには送らない。
 
 use crate::store::{Result, Store, io, one_line, read, required, write};
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -14,17 +15,31 @@ const PROFILE_HEAD: &str = "# プロフィール\n\nトピックの候補を選�
 const PROFILE_ITEMS: [(&str, &str); 5] =
     [("area", "投票できる所"), ("age", "年齢"), ("gender", "性別"), ("family", "家族構成"), ("work", "仕事")];
 
+#[derive(Debug, Default, Serialize)]
+pub struct Profile {
+    pub items: BTreeMap<String, String>,
+    /// 利用者がファイルに書き足した行
+    pub other: Vec<String>,
+}
+
 impl Store {
     pub fn profile(&self) -> Result<String> {
         self.optional(PROFILE)
     }
 
-    pub fn write_profile(&self, text: &str, base: &str) -> Result<()> {
-        let _lock = self.lock()?;
-        if self.profile()? != base {
-            return Err("編集している間に、プロフィールが変わりました。開き直してから、もう一度直してください".into());
+    /// 画面で直せるように、項目ごとに分ける
+    pub fn profile_items(&self) -> Result<Profile> {
+        let mut profile = Profile::default();
+        for line in self.profile()?.lines().filter_map(|l| l.strip_prefix("- ")) {
+            let known = line.split_once(':').and_then(|(name, v)| {
+                Some((PROFILE_ITEMS.iter().find(|(_, n)| *n == name.trim())?.0, v.trim()))
+            });
+            match known {
+                Some((key, value)) => drop(profile.items.insert(key.into(), value.into())),
+                None => profile.other.push(line.into()),
+            }
         }
-        self.replace(PROFILE, text)
+        Ok(profile)
     }
 
     /// 渡した項目だけを書き換える。空の項目は消す。利用者が書き足した行は残す

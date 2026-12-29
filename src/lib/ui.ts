@@ -9,6 +9,7 @@ export type View =
   | { name: 'original'; id: string }
   /** 情報源の一覧 */
   | { name: 'library' }
+  | { name: 'profile' }
   /** トピックの候補 */
   | { name: 'candidates' }
   | { name: 'settings' }

@@ -13,8 +13,10 @@ use agent::{Agent, Event};
 use index::{Index, Query};
 use marks::{Capture, HighlightPatch};
 use notify::{RecursiveMode, Watcher};
+use preferences::Profile;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -279,13 +281,13 @@ fn write_preferences(state: State<App>, text: String, base: String) -> Result<()
 }
 
 #[tauri::command(async)]
-fn profile(state: State<App>) -> Result<String> {
-    state.store()?.profile()
+fn profile(state: State<App>) -> Result<Profile> {
+    state.store()?.profile_items()
 }
 
 #[tauri::command(async)]
-fn write_profile(state: State<App>, text: String, base: String) -> Result<()> {
-    state.store()?.write_profile(&text, &base)
+fn set_profile(state: State<App>, items: BTreeMap<String, String>) -> Result<()> {
+    state.store()?.set_profile(&items).map(drop)
 }
 
 #[tauri::command(async)]
@@ -368,7 +370,7 @@ pub fn run() {
             remove_node, link_nodes, unlink_nodes, add_opinion, attach_image, browser_open, browser_place,
             browser_step, browser_close, browser_fit, browser_paint, browser_reveal, capture_save, capture_open,
             add_highlight, update_highlight, remove_highlight, backup_status, backup_connect, backup_save, preferences,
-            write_preferences, profile, write_profile, agent_requirements, agent_start, agent_send, agent_stop
+            write_preferences, profile, set_profile, agent_requirements, agent_start, agent_send, agent_stop
         ])
         .build(tauri::generate_context!())
         .expect("optreeを起動できません");
