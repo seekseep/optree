@@ -1,4 +1,4 @@
-//! トピックの候補。公式の一覧からClaudeが集め、利用者が選ぶまで candidates.md に置く。
+//! トピックの候補。Claudeが集め、利用者が選ぶまで candidates.md に置く。
 //! 見せる理由に利用者の事情が入ることがあるので、バックアップには送らない。
 
 use crate::store::{Result, Store, one_line, read, required, tables, today, web_url, write};

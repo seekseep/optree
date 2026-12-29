@@ -1,12 +1,9 @@
-//! 検索用のSQLite。正本はmdなので、いつ消しても作り直せる。
-//!
-//! 日本語は単語の区切りが無く、FTS5標準のtrigramでは「原発」のような2文字の語を引けない。
-//! そのため文字を2つずつ(bigram)に切ってから入れ、語句検索で引く。
+//! 検索。読み込んだノードをそのまま探す。
+//! 日本語は単語の区切りが無いので、言葉に分けず、続いた文字がそのまま入っているかで見る。
 
-use crate::store::{Result, Snapshot};
-use rusqlite::{Connection, params, params_from_iter};
+use crate::store::Snapshot;
 use serde::Deserialize;
-use std::path::Path;
+use std::cmp::Reverse;
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -22,123 +19,70 @@ pub struct Query {
     pub limit: Option<u32>,
 }
 
+/// 表記ゆれをそろえた1ノード分の言葉
+struct Doc {
+    id: String,
+    kind: String,
+    info_type: String,
+    reliability: String,
+    title: String,
+    body: String,
+    links: Vec<String>,
+}
+
+#[derive(Default)]
 pub struct Index {
-    db: Connection,
+    docs: Vec<Doc>,
 }
 
-fn err(e: rusqlite::Error) -> String {
-    format!("検索用データベース: {e}")
-}
-
-/// 表記ゆれ(全角と半角、大文字と小文字)をそろえ、文字の続きごとに分ける
-fn runs(text: &str) -> Vec<Vec<char>> {
-    let normalized: String = text.nfkc().collect::<String>().to_lowercase();
-    normalized
-        .split(|c: char| !c.is_alphanumeric() && c != 'ー')
-        .filter(|r| !r.is_empty())
-        .map(|r| r.chars().collect())
-        .collect()
-}
-
-fn grams(text: &str) -> String {
-    let mut out = String::new();
-    for run in runs(text) {
-        for pair in run.windows(2) {
-            out.extend([pair[0], pair[1], ' ']);
-        }
-        // 最後の1文字も入れて、1文字の検索で漏れないようにする
-        out.extend([run[run.len() - 1], ' ']);
-        // 別の続きとつながって一致しないように区切る
-        out.push_str("\u{1}x ");
-    }
-    out
-}
-
-fn match_expression(text: &str) -> Option<String> {
-    let terms: Vec<String> = runs(text)
-        .iter()
-        .map(|run| match run.len() {
-            1 => format!("\"{}\"*", run[0]),
-            _ => {
-                let pairs: Vec<String> = run.windows(2).map(|p| p.iter().collect()).collect();
-                format!("\"{}\"", pairs.join(" "))
-            }
-        })
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" AND "))
+/// 表記ゆれ(全角と半角、大文字と小文字)をそろえ、記号や空白は1つの区切りにする
+fn normalize(text: &str) -> String {
+    let text = text.nfkc().collect::<String>().to_lowercase();
+    let runs = text.split(|c: char| !c.is_alphanumeric() && c != 'ー').filter(|r| !r.is_empty());
+    runs.collect::<Vec<_>>().join(" ")
 }
 
 impl Index {
-    /// path が None ならメモリ上に作る
-    pub fn open(path: Option<&Path>) -> Result<Self> {
-        let db = match path {
-            Some(p) => Connection::open(p),
-            None => Connection::open_in_memory(),
-        }
-        .map_err(err)?;
-        db.execute_batch(
-            "DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS grams; DROP TABLE IF EXISTS links;
-             CREATE TABLE docs(
-               rowid INTEGER PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL, reliability TEXT NOT NULL);
-             CREATE TABLE links(a TEXT NOT NULL, b TEXT NOT NULL);
-             CREATE INDEX links_a ON links(a); CREATE INDEX links_b ON links(b);
-             CREATE VIRTUAL TABLE grams USING fts5(title, body, content='', tokenize='unicode61 remove_diacritics 0');",
-        )
-        .map_err(err)?;
-        Ok(Self { db })
+    pub fn new(snapshot: &Snapshot) -> Self {
+        let docs = snapshot.nodes.iter().map(|n| {
+            let get = |key: &str| n.fields.get(key).map(String::as_str).unwrap_or_default();
+            let words = ["next", "reason", "provides", "category", "url", "date"].map(get).join(" ");
+            Doc {
+                id: n.id.clone(),
+                kind: n.kind.clone(),
+                info_type: get("type").into(),
+                reliability: get("reliability").into(),
+                title: normalize(&format!("{} {} {}", n.id, n.title, get("who"))),
+                body: normalize(&format!("{}\n{words}", n.body)),
+                links: n.refs.iter().map(|r| &r.to).chain(&n.fixed).cloned().collect(),
+            }
+        });
+        Self { docs: docs.collect() }
     }
 
-    pub fn rebuild(&mut self, snapshot: &Snapshot) -> Result<()> {
-        let tx = self.db.transaction().map_err(err)?;
-        tx.execute_batch("DELETE FROM docs; DELETE FROM links; INSERT INTO grams(grams) VALUES('delete-all');").map_err(err)?;
-        {
-            let mut doc = tx.prepare("INSERT INTO docs VALUES(?1,?2,?3,?4,?5)").map_err(err)?;
-            let mut gram = tx.prepare("INSERT INTO grams(rowid,title,body) VALUES(?1,?2,?3)").map_err(err)?;
-            let mut link = tx.prepare("INSERT INTO links VALUES(?1,?2)").map_err(err)?;
-            for (row, n) in (1i64..).zip(&snapshot.nodes) {
-                let get = |key: &str| n.fields.get(key).map(String::as_str).unwrap_or_default();
-                doc.execute(params![row, n.id, n.kind, get("type"), get("reliability")]).map_err(err)?;
-                let title = format!("{} {} {}", n.id, n.title, get("who"));
-                let words = ["next", "reason", "provides", "category", "url", "date"].map(get).join(" ");
-                gram.execute(params![row, grams(&title), grams(&format!("{}\n{words}", n.body))]).map_err(err)?;
-                for to in n.refs.iter().map(|r| &r.to).chain(&n.fixed) {
-                    link.execute(params![n.id, to]).map_err(err)?;
-                }
-            }
+    /// すべての言葉を含むノードの番号を、題名に合うもの、本文に何度も出るものの順に返す
+    pub fn search(&self, query: &Query) -> Vec<String> {
+        let text = normalize(&query.text);
+        let terms: Vec<&str> = text.split_whitespace().collect();
+        if terms.is_empty() && !query.text.trim().is_empty() {
+            return vec![];
         }
-        tx.commit().map_err(err)
-    }
-
-    /// 合うノードの番号を、合い方の強い順に返す
-    pub fn search(&self, query: &Query) -> Result<Vec<String>> {
-        let mut sql = String::from("SELECT docs.id FROM docs");
-        let mut wheres: Vec<String> = Vec::new();
-        let mut values: Vec<&str> = Vec::new();
-        let expression = match_expression(&query.text);
-        if let Some(expression) = &expression {
-            sql.push_str(" JOIN grams ON grams.rowid = docs.rowid");
-            values.push(expression);
-            wheres.push("grams MATCH ?".into());
-        } else if !query.text.trim().is_empty() {
-            return Ok(vec![]);
-        }
-        for (column, value) in [("kind", &query.kind), ("type", &query.info_type), ("reliability", &query.reliability)] {
-            if let Some(value) = value {
-                values.push(value);
-                wheres.push(format!("docs.{column} = ?"));
-            }
-        }
-        if let Some(near) = &query.near {
-            values.extend([near.as_str(), near.as_str()]);
-            wheres.push("docs.id IN (SELECT b FROM links WHERE a = ? UNION SELECT a FROM links WHERE b = ?)".into());
-        }
-        if !wheres.is_empty() {
-            sql.push_str(&format!(" WHERE {}", wheres.join(" AND ")));
-        }
-        sql.push_str(if expression.is_some() { " ORDER BY bm25(grams, 4.0, 1.0)" } else { " ORDER BY docs.rowid" });
-        sql.push_str(&format!(" LIMIT {}", query.limit.unwrap_or(1000).min(1000)));
-        let mut statement = self.db.prepare(&sql).map_err(err)?;
-        let hits = statement.query_map(params_from_iter(values), |r| r.get(0)).map_err(err)?;
-        hits.collect::<rusqlite::Result<_>>().map_err(err)
+        let near = query.near.as_ref().map(|id| (id, self.docs.iter().find(|d| d.id == *id)));
+        let is = |want: &Option<String>, value: &str| want.as_ref().is_none_or(|w| w == value);
+        let mut hits: Vec<_> = self
+            .docs
+            .iter()
+            .filter(|d| is(&query.kind, &d.kind) && is(&query.info_type, &d.info_type) && is(&query.reliability, &d.reliability))
+            .filter(|d| near.is_none_or(|(id, node)| d.links.contains(id) || node.is_some_and(|n| n.links.contains(&d.id))))
+            .filter(|d| terms.iter().all(|t| d.title.contains(t) || d.body.contains(t)))
+            .map(|d| {
+                let titled = terms.iter().filter(|t| d.title.contains(**t)).count();
+                let times: usize = terms.iter().map(|t| d.body.matches(t).count()).sum();
+                (Reverse((titled, times)), &d.id)
+            })
+            .collect();
+        // 並べ替えは順番を保つので、同じ合い方なら番号順になる
+        hits.sort_by_key(|(rank, _)| *rank);
+        hits.into_iter().take(query.limit.unwrap_or(1000).min(1000) as usize).map(|(_, id)| id.clone()).collect()
     }
 }

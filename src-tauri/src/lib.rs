@@ -3,7 +3,6 @@ pub mod backup;
 pub mod browser;
 pub mod candidates;
 pub mod index;
-pub mod legacy;
 pub mod marks;
 pub mod mcp;
 pub mod preferences;
@@ -56,7 +55,7 @@ impl App {
         let mut guard = self.workspace.lock().unwrap();
         let workspace = guard.as_mut().ok_or("データフォルダを開いていません")?;
         let snapshot = workspace.store.snapshot()?;
-        workspace.index.rebuild(&snapshot)?;
+        workspace.index = Index::new(&snapshot);
         Ok(snapshot)
     }
 }
@@ -110,10 +109,6 @@ fn watch(dir: &Path, mode: RecursiveMode, changed: impl Fn() + Send + 'static) -
 }
 
 fn open_store(app: &AppHandle, state: &App, store: Store) -> Result<Snapshot> {
-    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-    // 検索用。いつ消えても作り直す。古い形のファイルや二重起動で開けなければメモリ上に作る
-    let index = Index::open(Some(&cache.join("search.sqlite"))).or_else(|_| Index::open(None))?;
     let handle = app.clone();
     let watcher = watch(store.root(), RecursiveMode::Recursive, move || {
         let _ = handle.emit_to("main", "data-changed", ());
@@ -124,7 +119,7 @@ fn open_store(app: &AppHandle, state: &App, store: Store) -> Result<Snapshot> {
     save_settings(app, &Settings { root: Some(store.root().to_path_buf()) })?;
     // 前のフォルダを見ている会話は終わらせる
     state.agent.lock().unwrap().take();
-    *state.workspace.lock().unwrap() = Some(Workspace { store, index, _watcher: watcher });
+    *state.workspace.lock().unwrap() = Some(Workspace { store, index: Index::default(), _watcher: watcher });
     state.refresh()
 }
 
@@ -160,7 +155,7 @@ fn refresh(state: State<App>) -> Result<Snapshot> {
 #[tauri::command(async)]
 fn search(state: State<App>, query: Query) -> Result<Vec<String>> {
     let guard = state.workspace.lock().unwrap();
-    guard.as_ref().ok_or("データフォルダを開いていません")?.index.search(&query)
+    Ok(guard.as_ref().ok_or("データフォルダを開いていません")?.index.search(&query))
 }
 
 #[tauri::command(async)]

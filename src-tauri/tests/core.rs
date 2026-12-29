@@ -203,8 +203,8 @@ fn opinions_share_speakers() {
 fn reads_hand_written_files() {
     let (_dir, store) = sample();
     let put = |id: &str, text: &str| fs::write(store.root().join(format!("nodes/{id}.md")), text).unwrap();
-    put("N003", "---\r\nid: N003\r\nkind: 情報\r\ntitle: 手書き\r\nmemo: 残す\r\nrefs:\r\n  出どころ:\r\n    - N002\r\n  枝: [N001, N099]\r\n---\r\n本文\r\n");
-    put("N004", "---\nid: N004\nkind: 情報\ntitle: x\n意味のない行\n---\n");
+    put("N003", "---\r\nid: N003\r\nkind: 根拠\r\ntitle: 手書き\r\nmemo: 残す\r\nrefs:\r\n  出どころ:\r\n    - N002\r\n  枝: [N001, N099]\r\n---\r\n本文\r\n");
+    put("N004", "---\nid: N004\nkind: 根拠\ntitle: x\n意味のない行\n---\n");
     let snap = store.snapshot().unwrap();
     assert_eq!(snap.nodes.len(), 3);
     assert_eq!((snap.nodes[2].fields["memo"].as_str(), snap.nodes[2].body.as_str()), ("残す", "本文"));
@@ -232,9 +232,8 @@ fn searches_japanese() {
     let (_dir, store) = sample();
     store.add_node(&item("原発の再稼働", "関西電力がデーターを公表。税")).unwrap();
     store.add_node(&item("大阪都構想", "原子力の発電は別の話。ＡＩ")).unwrap();
-    let mut index = Index::open(None).unwrap();
-    index.rebuild(&store.snapshot().unwrap()).unwrap();
-    let find = |text: &str| index.search(&Query { text: text.into(), kind: Some(INFO.into()), ..Default::default() }).unwrap();
+    let index = Index::new(&store.snapshot().unwrap());
+    let find = |text: &str| index.search(&Query { text: text.into(), kind: Some(INFO.into()), ..Default::default() });
     assert_eq!(find("原発"), ["N003"]);
     assert_eq!(find("税"), ["N003"]);
     assert_eq!(find("データー"), ["N003"]);
@@ -242,72 +241,13 @@ fn searches_japanese() {
     assert_eq!(find("ai"), ["N004"]);
     assert_eq!(find("大阪 発電"), ["N004"]);
     assert_eq!(find("N004"), ["N004"]);
+    // 題名に合うものを、本文だけに合うものより先に出す
+    assert_eq!(find("原"), ["N003", "N004"]);
+    assert_eq!(find("発電 大阪"), ["N004"]);
     assert!(find("構大").is_empty());
     assert!(find("\" OR *").is_empty());
-    let near = index.search(&Query { near: Some("N002".into()), info_type: Some("主張".into()), ..Default::default() }).unwrap();
+    let near = index.search(&Query { near: Some("N002".into()), info_type: Some("主張".into()), ..Default::default() });
     assert_eq!(near, ["N003", "N004"]);
-}
-
-/// ノードにする前の形のフォルダ
-fn old_folder(root: &Path) {
-    let put = |path: &str, text: &str| {
-        let path = root.join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    };
-    put("README.md", "# 利用者が書いた説明\n");
-    put("sources/README.md", "# 情報源\n\n## 自治体\n\n| ID | 情報源 | 取れる情報 | 信頼度 | 状態 |\n|---|---|---|---|---|\n| S01 | [見本市](https://example.com/S01) | 広報 | A | 未使用 |\n");
-    put("topics/README.md", "# トピック\n\n| 優先度 | 番号 | トピック | 次の動き | 関わる理由 | 状態 |\n|---|---|---|---|---|---|\n| 高 | T001 | [芝生](./T001-park/README.md) | 2月 | 近い | 整理中 |\n");
-    put("topics/T001-park/README.md", "# 芝生\n\nD001と[D001](../../data/D001.md)、[立場](positions.md)、[一覧](../../sources/README.md)、https://example.com/D001\n");
-    put("topics/T001-park/positions.md", "# 立場\n\n| 立場 | 考え方 | 主な理由 | データ |\n|---|---|---|---|\n| 甲会 | 賛成 | 緑 | [D001](../../data/D001.md) |\n");
-    put("data/README.md", "# データ\n\n| ID | 区別 | 信頼度 | 日付 | 題名 | 情報源 |\n|---|---|---|---|---|---|\n| D001 | 主張 | A | 2026-01-02 | [緑](D001.md) | S01 |\n");
-    put("data/D001.md", "---\nid: D001\ntopic: T001\nkind: 主張\nreliability: A\nsource: S01\ntitle: 緑\ndate: 2026-01-02\nurl: https://example.com/a\nretrieved: 2026-01-03\n---\n\n# 緑\n\n本文\n");
-    put("snapshots/README.md", "# 魚拓\n\n| 情報 | 魚拓 | URL |\n|---|---|---|\n| D001 | [2026-01-03](D001/2026-01-03.html) | https://example.com/a |\n");
-    put("snapshots/D001/2026-01-03.html", "<html></html>");
-    put("highlights/D001.md", "# D001 緑\n\n## H01\n\n- 種類: 大事\n- 付けた人: 自分\n- 状態: 残す\n- 日付: 2026-01-03\n- URL: https://example.com/a\n- 魚拓: snapshots/D001/2026-01-03.html\n- 前: \n- 後: \n\n> 緑\n");
-    put("opinions/T001/2026-01-04.md", "---\ndate: 2026-01-04\nnext_review: 2026-02-04\nrefs: [D001]\n---\n\n## 考え\n\nよい\n\n## 理由\n\nD001のため\n");
-}
-
-#[test]
-fn moves_old_folders_to_nodes() {
-    let dir = tempfile::tempdir().unwrap();
-    old_folder(dir.path());
-    let before = fs::read(dir.path().join("topics/T001-park/README.md")).unwrap();
-    let store = Store::open(dir.path()).unwrap();
-    let snap = store.snapshot().unwrap();
-    assert!(snap.problems.is_empty(), "{:?}", snap.problems);
-    let kinds: Vec<_> = snap.nodes.iter().map(|n| n.kind.as_str()).collect();
-    assert_eq!(kinds, [TOPIC, SOURCE, INFO, INFO, OPINION, OPINION, ISSUE, SPEAKER]);
-    assert!(is_mine(&snap.nodes[5]));
-    assert_eq!((snap.migrated, snap.nodes[6].fixed.as_deref()), (Some("folder"), Some("N001")));
-    assert!(!dir.path().join("nodes-before-opinions").exists());
-    assert_eq!(snap.nodes[5].body, "よい\n\n## 理由\n\nN003のため");
-    assert_eq!(snap.nodes[0].body, "N003と[N003](N003.md)、[立場](N004.md)、一覧、https://example.com/D001");
-    assert_eq!(to(&snap.nodes[0]), [("枝", "N003"), ("枝", "N004")]);
-    assert_eq!((snap.nodes[4].fields["who"].as_str(), snap.nodes[4].fixed.as_deref()), ("甲会", Some("N007")));
-    assert_eq!(snap.nodes[1].fields["url"], "https://example.com/S01");
-    assert!(dir.path().join("snapshots/N003/2026-01-03.html").is_file());
-    assert_eq!(snap.highlights[0].capture, "snapshots/N003/2026-01-03.html");
-    let path = dir.path().join("highlights/N003.md");
-    let text = fs::read_to_string(&path).unwrap();
-    assert!(text.contains("- スナップショット: snapshots/N003/"));
-    // 「魚拓」と書いた前の版のファイルも読める
-    fs::write(&path, text.replace("- スナップショット:", "- 魚拓:")).unwrap();
-    assert_eq!(store.snapshot().unwrap().highlights, snap.highlights);
-    assert_eq!(fs::read(dir.path().join("topics/T001-park/README.md")).unwrap(), before);
-    assert_eq!(fs::read_to_string(dir.path().join("README.md")).unwrap(), "# 利用者が書いた説明\n");
-    // 2回目に開いても写し直さない
-    store.update_node("N001", &NodePatch { title: Some("新しい題".into()), ..Default::default() }).unwrap();
-    assert_eq!(Store::open(dir.path()).unwrap().node("N001").unwrap().title, "新しい題");
-}
-
-#[test]
-fn stops_when_old_files_are_broken() {
-    let dir = tempfile::tempdir().unwrap();
-    old_folder(dir.path());
-    fs::write(dir.path().join("data/D001.md"), "前書きの無いファイル").unwrap();
-    assert!(Store::open(dir.path()).unwrap_err().contains("D001"));
-    assert!(!dir.path().join("nodes").exists());
 }
 
 /// 手元の本物のデータの写しで確かめる: OPTREE_REAL=/path cargo test real -- --nocapture
@@ -322,12 +262,13 @@ fn real_folder() {
         println!("{kind}: {}", snap.nodes.iter().filter(|n| n.kind == kind).count());
     }
     println!("problems: {:#?}", snap.problems);
-    let mut index = Index::open(None).unwrap();
     let start = std::time::Instant::now();
-    index.rebuild(&snap).unwrap();
-    println!("rebuild {:?}", start.elapsed());
+    let index = Index::new(&snap);
+    println!("index {:?}", start.elapsed());
     for q in ["原発", "給付付き税額控除", "税"] {
-        println!("{q}: {}", index.search(&Query { text: q.into(), ..Default::default() }).unwrap().len());
+        let start = std::time::Instant::now();
+        let hits = index.search(&Query { text: q.into(), ..Default::default() });
+        println!("{q}: {} {:?} {:?}", hits.len(), hits.iter().take(5).collect::<Vec<_>>(), start.elapsed());
     }
 }
 
@@ -396,39 +337,28 @@ fn keeps_preferences() {
 }
 
 #[test]
-fn renews_old_kinds() {
+fn moves_opinions_between_issues() {
     let (_dir, store) = sample();
     store.add_node(&item("a", "b")).unwrap();
-    // 争点が無かったころのファイル
-    let old = "---\nid: N004\nkind: 立場\ntitle: 賛成\nfixed: N001\nwho: 甲会\nrefs:\n  根拠: [N003]\n---\n\n緑\n";
-    fs::write(store.root().join("nodes/N004.md"), old).unwrap();
-    fs::write(store.root().join("nodes/N005.md"), old.replace("N004", "N005").replace("立場", "自分の意見").replace("who: 甲会\n", "")).unwrap();
-    let info = fs::read_to_string(store.root().join("nodes/N003.md")).unwrap().replace("kind: 根拠", "kind: 情報");
-    fs::write(store.root().join("nodes/N003.md"), info).unwrap();
-    let store = Store::open(store.root()).unwrap();
-    let snap = store.snapshot().unwrap();
-    assert!(snap.problems.is_empty(), "{:?}", snap.problems);
-    assert_eq!((snap.migrated, snap.nodes[5].title.as_str(), snap.nodes.len()), (Some("kinds"), WHOLE, 7));
-    assert_eq!(["N003", "N004", "N005"].map(|id| store.node(id).unwrap().kind), [INFO, OPINION, OPINION]);
-    assert_eq!((is_mine(&snap.nodes[3]), is_mine(&snap.nodes[4])), (false, true));
-    assert!(fs::read_to_string(store.root().join("nodes/N005.md")).unwrap().contains("kind: 意見\ntitle: 賛成\nfixed: N006\nwho: 自分\n"));
-    let speaker = &snap.nodes[6];
-    assert_eq!((speaker.title.as_str(), snap.nodes[3].fields["who"].as_str()), ("甲会", "甲会"));
-    assert_eq!(to(&store.node("N004").unwrap()), [("発言者", "N007"), ("根拠", "N003")]);
-    for id in ["N004", "N005"] {
-        assert_eq!(store.node(id).unwrap().fixed.as_deref(), Some("N006"));
-    }
-    assert_eq!(fs::read_to_string(store.root().join("nodes-before-opinions/N004.md")).unwrap(), old);
-    assert_eq!(Store::open(store.root()).unwrap().snapshot().unwrap().migrated, None);
-
-    assert_eq!(store.add_node(&node(ISSUE, "広げるか", &[], &["N003"], "N001")).unwrap(), "N008");
-    store.move_to_issue(&["N004".into()], "N008").unwrap();
-    assert_eq!(store.node("N004").unwrap().fixed.as_deref(), Some("N008"));
-    assert!(store.move_to_issue(&["N003".into()], "N008").is_err());
-    assert!(store.move_to_issue(&["N004".into()], "N001").is_err());
+    store.add_node(&speaker("甲会")).unwrap();
+    store.add_node(&other(&["N004", "N003"], "N001")).unwrap();
+    store.add_node(&node(ISSUE, "広げるか", &[], &["N003"], "N001")).unwrap();
+    assert_eq!(store.node("N006").unwrap().fixed.as_deref(), Some("N005"));
+    store.move_to_issue(&["N006".into()], "N007").unwrap();
+    assert_eq!(store.node("N006").unwrap().fixed.as_deref(), Some("N007"));
+    assert!(store.move_to_issue(&["N003".into()], "N007").is_err());
+    assert!(store.move_to_issue(&["N006".into()], "N001").is_err());
     store.add_node(&node(TOPIC, "別", &[], &[], "")).unwrap();
-    store.add_node(&node(ISSUE, "x", &[], &[], "N009")).unwrap();
-    assert!(store.move_to_issue(&["N004".into()], "N010").unwrap_err().contains("別のトピック"));
+    store.add_node(&node(ISSUE, "x", &[], &[], "N008")).unwrap();
+    assert!(store.move_to_issue(&["N006".into()], "N009").unwrap_err().contains("別のトピック"));
+}
+
+#[test]
+fn opens_only_node_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("topics")).unwrap();
+    assert!(Store::open(dir.path()).unwrap_err().contains("nodes"));
+    assert!(!dir.path().join("nodes").exists());
 }
 
 #[test]

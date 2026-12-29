@@ -21,7 +21,7 @@ function Card({ item }: { item: Candidate }) {
         {topic
           ? <Button size="sm" variant="outline" onClick={() => go({ name: 'tree', id: topic.id })}>ツリーを開く</Button>
           : <Button size="sm" onClick={() => send(`「${item.title}」をトピックにして、争点を洗い出したいです。`)}>これを選ぶ</Button>}
-        <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => openUrl(item.url)}><ExternalLinkIcon />公式のページ</Button>
+        <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => openUrl(item.url)}><ExternalLinkIcon />元のページを見る</Button>
       </div>
     </li>
   )
@@ -36,7 +36,7 @@ export function CandidatesView() {
   return (
     <Page title="トピックの候補">
       <div className="max-w-3xl px-6 pt-1 pb-6">
-        <p className="text-muted-foreground leading-6">いま決まろうとしていることを、公式の一覧から集めました。次の日付が近い順です。</p>
+        <p className="text-muted-foreground leading-6">いま決まろうとしていることを集めました。次の日付が近い順です。</p>
         {!candidates.length && <p className="mt-4">候補はまだありません。</p>}
         <ul className="mt-4 grid gap-3">{shown.map((c) => <Card key={c.title + c.url} item={c} />)}</ul>
         {picked.length > 0 && picked.length < candidates.length && (

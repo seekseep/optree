@@ -26,7 +26,7 @@ export type Highlight = {
 }
 /** スナップショット。残したときのページの写し */
 export type Capture = { item: string; path: string; date: string; url: string }
-/** トピックの候補。公式の一覧から集めたもの */
+/** トピックの候補 */
 export type Candidate = {
   title: string; decides: string; place: string; stage: string; date: string; reason: string
   /** はじめに見せるもの */
@@ -35,8 +35,6 @@ export type Candidate = {
 }
 export type Snapshot = {
   root: string
-  /** 開いたときに、前の形のデータを直したか */
-  migrated: 'folder' | 'kinds' | null
   nodes: Node[]; highlights: Highlight[]; captures: Capture[]; candidates: Candidate[]
   /** プロフィールを書いてあるか */
   profile: boolean

@@ -147,7 +147,7 @@ export function NodeView({ node }: { node: Node }) {
         <h1 className="mt-1.5 text-xl leading-snug font-semibold">{node.title}</h1>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {node.kind === '根拠' && url && <Button size="sm" onClick={() => go({ name: 'original', id: node.id })}><EyeIcon />原本を見る</Button>}
-          {(node.kind === '情報源' || node.kind === '発言者') && url && <Button size="sm" variant="outline" onClick={() => openUrl(url)}><ExternalLinkIcon />{node.kind === '発言者' ? '公式のページ' : 'ブラウザで開く'}</Button>}
+          {(node.kind === '情報源' || node.kind === '発言者') && url && <Button size="sm" variant="outline" onClick={() => openUrl(url)}><ExternalLinkIcon />ブラウザで開く</Button>}
           {(node.kind === 'トピック' || node.kind === '争点' || node.refs.length > 0) && node.kind !== '発言者' && <Button size="sm" variant="outline" onClick={() => go({ name: 'tree', id: node.id })}><ListTreeIcon />ツリーで見る</Button>}
           {speaker && <Button size="sm" variant="outline" onClick={() => go({ name: 'node', id: speaker.id })}><KindIcon node={speaker} />{speaker.title}</Button>}
           {node.kind === '根拠' && <>

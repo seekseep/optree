@@ -5,7 +5,6 @@
 //! 争点は1つのトピックに、意見は1つの争点に固定し、ほかの場所からは参照できない。
 
 use crate::candidates::Candidate;
-use crate::legacy;
 use crate::marks::{Capture, Highlight};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -74,8 +73,6 @@ pub struct Node {
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
     pub root: String,
-    /// 開いたときに、前の形のデータを直したか。folder はノードの前の形、kinds は種類の分け方が前の形
-    pub migrated: Option<&'static str>,
     pub nodes: Vec<Node>,
     pub highlights: Vec<Highlight>,
     pub captures: Vec<Capture>,
@@ -127,7 +124,6 @@ pub struct NewOpinion {
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
-    migrated: Option<&'static str>,
 }
 
 pub fn today() -> String {
@@ -181,7 +177,6 @@ fn is_rule(cells: &[String]) -> bool {
 }
 
 pub(crate) struct Table {
-    pub(crate) heading: String,
     pub(crate) header: Vec<String>,
     pub(crate) rows: Vec<Vec<String>>,
     /// 最後の行の次の行番号。ここに行を足す
@@ -191,12 +186,8 @@ pub(crate) struct Table {
 pub(crate) fn tables(text: &str) -> Vec<Table> {
     let lines: Vec<&str> = text.lines().collect();
     let mut found = Vec::new();
-    let mut heading = String::new();
     let mut i = 0;
     while i < lines.len() {
-        if let Some(h) = lines[i].strip_prefix("## ") {
-            heading = h.trim().to_string();
-        }
         let header = split_row(lines[i]);
         let rule = lines.get(i + 1).and_then(|l| split_row(l));
         if let (Some(header), Some(rule)) = (header, rule)
@@ -208,7 +199,7 @@ pub(crate) fn tables(text: &str) -> Vec<Table> {
                 rows.push(row);
                 end += 1;
             }
-            found.push(Table { heading: heading.clone(), header, rows, end });
+            found.push(Table { header, rows, end });
             i = end;
         } else {
             i += 1;
@@ -251,17 +242,6 @@ pub(crate) fn unquote(text: &str) -> String {
     out
 }
 
-/// 前書きの種類が、前の名前のままか
-fn has_old_kind(text: &str) -> bool {
-    let kind = text.lines().skip(1).take_while(|l| *l != "---").find_map(|l| l.strip_prefix("kind:"));
-    kind.is_some_and(|k| ["立場", "自分の意見", "情報"].contains(&unquote(k).as_str()))
-}
-
-/// 発言者のノードが無かったころの、ほかの人の意見か
-fn is_nameless(node: &Node) -> bool {
-    node.kind == OPINION && !is_mine(node) && node.fields.contains_key("who") && speaker_of(node).is_none()
-}
-
 fn parse(id: &str, text: &str) -> Result<Node> {
     let rest = text.strip_prefix("---\n").ok_or("前書きがありません")?;
     let (head, body) = rest.split_once("\n---\n").or_else(|| Some((rest.strip_suffix("\n---")?, ""))).ok_or("前書きが閉じていません")?;
@@ -287,16 +267,7 @@ fn parse(id: &str, text: &str) -> Result<Node> {
         match key.trim() {
             "id" if value != id => return Err(format!("ファイル名とidが違います(id: {value})")),
             "id" => node.id = value,
-            "kind" => match value.as_str() {
-                // 前の種類の名前
-                "立場" => node.kind = OPINION.into(),
-                "自分の意見" => {
-                    node.kind = OPINION.into();
-                    node.fields.insert("who".into(), ME.into());
-                }
-                "情報" => node.kind = INFO.into(),
-                _ => node.kind = value,
-            },
+            "kind" => node.kind = value,
             "title" => node.title = value,
             "fixed" => node.fixed = Some(value).filter(|v| !v.is_empty()),
             "refs" => label = Some(BRANCH.into()),
@@ -423,21 +394,9 @@ fn check(node: &Node) -> Result<()> {
 
 impl Store {
     pub fn open(root: &Path) -> Result<Self> {
-        let mut store = Self { root: io(root.canonicalize(), root)?, migrated: None };
+        let store = Self { root: io(root.canonicalize(), root)? };
         if !store.root.join("nodes").is_dir() {
-            if !legacy::is_legacy(&store.root) {
-                return Err("optreeのデータフォルダではありません(nodes フォルダがありません)".into());
-            }
-            // 前の形のフォルダ。元のファイルには触らず、nodes に写しを作る
-            let _lock = store.lock()?;
-            if !store.root.join("nodes").is_dir() {
-                legacy::migrate(&store.root)?;
-                store.migrated = Some("folder");
-            }
-        }
-        {
-            let _lock = store.lock()?;
-            store.renew()?;
+            return Err("optreeのデータフォルダではありません(nodes フォルダがありません)".into());
         }
         Ok(store)
     }
@@ -500,7 +459,7 @@ impl Store {
             vec![]
         });
         let profile = !self.profile()?.trim().is_empty();
-        Ok(Snapshot { root, migrated: self.migrated, nodes, highlights, captures: self.captures(), candidates, profile, problems })
+        Ok(Snapshot { root, nodes, highlights, captures: self.captures(), candidates, profile, problems })
     }
 
     fn nodes(&self, problems: &mut Vec<String>) -> Result<Vec<Node>> {
@@ -695,66 +654,6 @@ impl Store {
             node.fixed = Some(to.id.clone());
             self.save(&node)?;
         }
-        Ok(())
-    }
-
-    /// 種類の分け方が前の形のデータを直す。「立場」と「自分の意見」は「意見」に、「情報」は「根拠」にし、
-    /// トピックに直接付いていた意見は、全体についての争点に移す。
-    /// 「だれの意見か」と書いてあった名前は、発言者のノードにする。
-    /// 直す前のファイルは残す。途中で落ちても、次に開いたときに残りを直す
-    fn renew(&mut self) -> Result<()> {
-        let nodes = self.nodes(&mut vec![])?;
-        let is_topic = |id: &str| nodes.iter().any(|n| n.id == id && n.kind == TOPIC);
-        let mut old = Vec::new();
-        for node in &nodes {
-            let astray = home_of(&node.kind) == Some(ISSUE) && node.fixed.as_deref().is_some_and(is_topic);
-            if astray || is_nameless(node) || has_old_kind(&read(&self.path(&node.id)?)?) {
-                old.push((node, astray));
-            }
-        }
-        if old.is_empty() {
-            return Ok(());
-        }
-        // ノードの前の形から写したばかりなら、元のファイルが別にある
-        let keep = (self.migrated.is_none()).then(|| self.root.join("nodes-before-opinions"));
-        if let Some(keep) = &keep {
-            io(fs::create_dir_all(keep), keep)?;
-        }
-        let save_old = |name: &str| -> Result<()> {
-            let (from, Some(keep)) = (self.root.join("nodes").join(name), &keep) else { return Ok(()) };
-            let to = keep.join(name);
-            if from.is_file() && !to.exists() {
-                write(&to, &read(&from)?)?;
-            }
-            Ok(())
-        };
-        save_old("README.md")?;
-        write(&self.root.join("nodes/README.md"), include_str!("../template/nodes.md"))?;
-        let mut speakers: BTreeMap<String, String> =
-            nodes.iter().filter(|n| n.kind == SPEAKER).map(|n| (n.title.clone(), n.id.clone())).collect();
-        for (node, astray) in old {
-            save_old(&format!("{}.md", node.id))?;
-            let mut node = node.clone();
-            if astray {
-                node.fixed = Some(self.whole_issue(node.fixed.as_deref().unwrap_or_default())?.id);
-            }
-            if is_nameless(&node) {
-                let name = node.fields.remove("who").unwrap_or_default();
-                let id = match speakers.get(&name) {
-                    Some(id) => id.clone(),
-                    None => {
-                        let mut speaker = Node { id: self.next_id(), kind: SPEAKER.into(), title: name.clone(), ..Default::default() };
-                        speaker.fields.insert("added".into(), today());
-                        self.save(&speaker)?;
-                        speakers.insert(name, speaker.id.clone());
-                        speaker.id
-                    }
-                };
-                node.refs.insert(0, Ref { label: SPEAKER.into(), to: id });
-            }
-            self.save(&node)?;
-        }
-        self.migrated.get_or_insert("kinds");
         Ok(())
     }
 

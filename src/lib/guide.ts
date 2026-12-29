@@ -53,12 +53,6 @@ export async function greet(host: Host, snapshot: Snapshot, fresh: boolean) {
     ])
   }
 
-  if (snapshot.migrated === 'folder') {
-    chat.say('データを新しい形で「nodes」フォルダに写しました。元のファイルはそのまま残っています。')
-  } else if (snapshot.migrated === 'kinds') {
-    chat.say('データを新しい形にそろえました。「立場」は、争点への「意見」になりました。だれの意見かは「発言者」として、ライブラリに並びます。前のファイルは「nodes-before-opinions」フォルダに残しています。')
-  }
-
   const graph = graphOf(snapshot)
   const topics = graph.topics()
   const begin: Choice = {

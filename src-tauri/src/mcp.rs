@@ -65,7 +65,7 @@ fn tools() -> Vec<Value> {
         tool("save_profile", "利用者が答えたプロフィールを、このPCの profile.md に残す。渡した項目だけを書き換え、空にすると消す。賛否の推測には使わない", false,
             json!({ "area": text("投票できる所。市区町村まで"), "age": text("年齢か年代"), "gender": text("性別。利用者の言葉のまま"),
                     "family": text("家族構成"), "work": text("働き方") }), &[]),
-        tool("set_candidates", "公式の一覧から集めたトピックの候補を、メインの画面に並べる。前の候補は置き換わる。次の日付が近い順に並ぶ", false,
+        tool("set_candidates", "集めたトピックの候補を、メインの画面に並べる。前の候補は置き換わる。次の日付が近い順に並ぶ", false,
             json!({ "items": { "type": "array", "minItems": 1, "maxItems": 60, "items": {
                 "type": "object", "required": ["title", "decides", "place", "url"], "additionalProperties": false,
                 "properties": { "title": text("普通の言葉に直した題名"), "official": text("役所や議会の元の題名"),
@@ -73,7 +73,7 @@ fn tools() -> Vec<Value> {
                                 "stage": text("いまの段階。意見募集中、審議中 など"), "date": text("次の日付(2026-01-31の形)。分からなければ書かない"),
                                 "reason": text("この人に見せる理由。関係が薄いものは「関わりは薄いが、いま決まろうとしている」のように書く"),
                                 "picked": { "type": "boolean", "description": "はじめに見せる4つほどに入れるなら true" },
-                                "url": text("出どころの公式のページ") } } } }), &["items"]),
+                                "url": text("見つけた元のページ。公式のページがあれば、それを優先する") } } } }), &["items"]),
         tool("add_topic", "トピックを加える", false,
             json!({ "title": text("題名"), "body": text("何が決まろうとしているか、わかっていることや疑問(md)。利用者の個人の事情は書かない"),
                     "next": text("次の動き") }), &["title"]),
@@ -91,7 +91,7 @@ fn tools() -> Vec<Value> {
             &["topic", "type", "reliability", "source", "title", "body", "date", "url"]),
         tool("add_speaker", "意見を言った人や団体を加える。先に search で調べ、もうあればそれを使う。党と、その党の議員個人は別の発言者にする", false,
             json!({ "title": text("名前。団体は正式な名前、人は氏名"),
-                    "body": text("どんな人や団体か(短く)。立場や評価は書かない"), "url": text("公式のページ") }), &["title"]),
+                    "body": text("どんな人や団体か(短く)。立場や評価は書かない"), "url": text("その人や団体のページ。無ければ書かない") }), &["title"]),
         tool("add_opinion", "争点に、利用者ではない人や団体の意見を加える。本人や団体の発表で確かめたものだけを書く。同じ発言者が別の争点でも答えていれば、意見は争点ごとに別々に加え、発言者は同じ番号を使う", false,
             json!({ "issue": text("争点の番号。トピック全体への賛否なら、トピックの番号"), "speaker": text("発言者の番号。1つだけ。何人かの共同の発言なら、それぞれの意見に分ける"),
                     "title": text("問いへの答え(短く)。同じ答えの人や団体は同じ言葉にする"), "body": text("主な理由"),
@@ -143,9 +143,7 @@ impl Server {
                 let mut query: Query = parse(arguments)?;
                 query.limit = Some(query.limit.unwrap_or(40));
                 let snapshot = store.snapshot()?;
-                let mut index = Index::open(None)?;
-                index.rebuild(&snapshot)?;
-                let hits = index.search(&query)?;
+                let hits = Index::new(&snapshot).search(&query);
                 json!(hits.iter().filter_map(|id| snapshot.nodes.iter().find(|n| n.id == *id)).map(brief).collect::<Vec<_>>())
             }
             "get" => {

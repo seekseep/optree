@@ -118,8 +118,7 @@ fn parse(item: &str, text: &str) -> Vec<Highlight> {
                 "状態" => h.candidate = value == CANDIDATE,
                 "日付" => h.date = value,
                 "URL" => h.url = value,
-                // 前の版は「魚拓」と書いていた
-                "スナップショット" | "魚拓" => h.capture = value,
+                "スナップショット" => h.capture = value,
                 "前" => h.before = value,
                 "後" => h.after = value,
                 _ => {}

@@ -38,7 +38,7 @@ snapshots/N001/          スナップショット。残したときのページ�
 screenshots/             原本の画像
 CLAUDE.md                Claudeへの好み。話し方や長さなど
 profile.md               投票できる所や年齢など。トピックの候補を選ぶときだけ使う
-candidates.md            公式の一覧から集めたトピックの候補
+candidates.md            集めたトピックの候補
 trash/                   消したノード
 ```
 
@@ -50,9 +50,9 @@ trash/                   消したノード
 
 参照は、指す側のファイルの前書きに番号で書く。書き方は `src-tauri/template/nodes.md` にある。
 
-ノードにする前の形(`data`、`topics`、`sources`、`opinions`)のフォルダを開くと、`nodes` に写しを作る。元のファイルは変えない。前の種類(立場、自分の意見、情報)があるフォルダや、発言者のノードが無いフォルダを開くと、いまの形に直し、前のファイルを `nodes-before-opinions` に残す。
+データベースは使わない。検索も、読み込んだmdファイルの中から直接探す。
 
-検索用のSQLiteはアプリのデータ領域に作る。消してもmdファイルから作り直せる。
+まだリリースしていないので、データの形を変えても、前の形のフォルダは引き継がない。
 
 バックアップは非公開のGitHubリポジトリに送る。公開のリポジトリには送らない。`profile.md` と `candidates.md` は、非公開のリポジトリにも送らない。フォルダにすでにあるGitの設定は変えず、`optree` ブランチを使う。
 
@@ -68,9 +68,8 @@ src/lib/graph.ts         ノードのつながりを引く
 src-tauri/src/store.rs   mdファイルの読み書き。画面とClaudeの両方がここを通る
 src-tauri/src/preferences.rs 利用者の好み(データフォルダのCLAUDE.md)とプロフィール(profile.md)
 src-tauri/src/candidates.rs トピックの候補
-src-tauri/src/legacy.rs  前の形のデータをノードに写す
 src-tauri/src/marks.rs   ハイライトとスナップショットの保存
-src-tauri/src/index.rs   検索(SQLite FTS5。2文字ずつに分けて日本語を探す)
+src-tauri/src/index.rs   検索。読んだノードをそのまま探す
 src-tauri/src/mcp.rs     Claudeに渡す道具(MCP)
 src-tauri/src/agent.rs   ACPアダプターの起動
 src-tauri/src/browser.rs 原本を見るブラウザ
